@@ -98,7 +98,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600;700&display=swap"
     rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261124-source-clean-v21" />
+  <link rel="stylesheet" href="styles.css?v=20261127-perf-v18" />
 
 </head>
 
@@ -159,8 +159,8 @@
               <div class="avatar-wrap">
                 <img id="avatar-image" class="avatar-image avatar-glow" src="" alt="Ảnh đại diện Discord" />
                 <div id="avatar-fallback" class="avatar-fallback">T</div>
-                <img id="avatar-decoration" class="avatar-decoration" src="./data/decoration/anime-nani.png"
-                  alt="Trang trí avatar" />
+                <img id="avatar-decoration" class="avatar-decoration" src="./data/decoration/anime-nani.webp"
+                  alt="Trang trí avatar" decoding="async" />
                 <span id="status-orb" class="status-orb offline" aria-label="Trạng thái Discord"></span>
               </div>
 
@@ -194,6 +194,12 @@
               <a id="discord-user-profile" class="btn-icon-action" href="https://discord.com/users/1027893420594831413" target="_blank" rel="noopener noreferrer" aria-label="Hồ sơ Discord" title="Hồ sơ Discord">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 3c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3zm0 14.2c-2.5 0-4.71-1.28-6-3.22.03-1.99 4-3.08 6-3.08 1.99 0 5.97 1.09 6 3.08-1.29 1.94-3.5 3.22-6 3.22z"/></svg>
               </a>
+              <button id="wallpaperPeekBtn" class="btn-icon-action wallpaper-peek-btn" type="button" aria-label="Ngắm hình nền" title="Ngắm hình nền (Ẩn giao diện)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/>
+                  <circle cx="12" cy="12" r="3"/>
+                </svg>
+              </button>
               <button id="panelToggleBtn" class="btn-icon-action panel-toggle-btn is-collapsed" type="button" aria-label="Mở rộng bảng" title="Mở rộng bảng">
                 <svg class="toggle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
@@ -353,7 +359,7 @@
                   </div>
                 </a>
 
-                <div class="app-card" onclick="window.open('https://hentaiz.to', '_blank')">
+                <a class="app-card" href="https://hentaiz.to" target="_blank" rel="noopener noreferrer" style="color: inherit; text-decoration: none;">
                   <div class="app-icon-wrap study">
                     <img src="./data/games/hentaiz.png" alt="Học Tập" />
                   </div>
@@ -361,7 +367,7 @@
                     <strong class="app-title">Học Tập</strong>
                     <span class="app-detail"><span class="app-badge">CAT</span> 210</span>
                   </div>
-                </div>
+                </a>
                 <a class="app-card" href="https://vi-hentai.pro" target="_blank" rel="noopener noreferrer" style="color: inherit; text-decoration: none;">
                   <div class="app-icon-wrap study">
                     <img src="https://vi-hentai.pro/favicon.ico" alt="Học Tập" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null; this.src='./data/games/hentaiz.png';" />
@@ -701,10 +707,28 @@
       </section>
       <!-- Mobile Panel Backdrop -->
       <div id="mobilePanelBackdrop" class="mobile-panel-backdrop"></div>
+
+      <!-- Lobby Wallpaper Peek Floating Control Bar -->
+      <div id="wallpaper-peek-bar" class="wallpaper-peek-bar" role="toolbar" aria-label="Chế độ ngắm hình nền" aria-hidden="true">
+        <span id="peekBgCounter" class="peek-bg-counter">1/6</span>
+        <button id="peekPrevBgBtn" class="peek-bar-btn" type="button" aria-label="Hình nền trước" title="Hình nền trước">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+        </button>
+        <button id="peekNextBgBtn" class="peek-bar-btn" type="button" aria-label="Hình nền kế tiếp" title="Hình nền kế tiếp">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+        </button>
+        <button id="peekToggleMusicBtn" class="peek-bar-btn" type="button" aria-label="Ẩn/Hiện thanh nhạc" title="Ẩn / Hiện thanh nhạc">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+        </button>
+        <button id="peekExitBtn" class="peek-bar-btn peek-exit-btn" type="button" aria-label="Hiện lại giao diện" title="Hiện lại giao diện">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-10-8-10-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 10 8 10 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+          <span>Hiện UI</span>
+        </button>
+      </div>
     </section>
   </main>
 
-  <script src="script.js?v=20261124-fade-clamp-v23" ></script>
+  <script src="script.js?v=20261127-perf-v18"></script>
 </body>
 
 </html>

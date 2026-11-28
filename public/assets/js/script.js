@@ -15,17 +15,17 @@ function isTextControl(target) {
   });
 });
 const DECORATIONS = [
-  'anime-dang-yeu.png',
-  'anime-do-mo-hoi.png',
-  'anime-gian-du.png',
-  'anime-hon-lia-kho-xac.png',
-  'anime-mat-long-lanh.png',
-  'anime-nani.png',
-  'anime-toa-nang-luong.png',
-  'fantasy-hoa-kiem.png',
-  'fantasy-ma-thuat.png',
-  'fantasy-tinh-linh.png',
-  'a_57807030ab60f7ac0c4a1998aa091bbf.png',
+  'anime-dang-yeu.webp',
+  'anime-do-mo-hoi.webp',
+  'anime-gian-du.webp',
+  'anime-hon-lia-kho-xac.webp',
+  'anime-mat-long-lanh.webp',
+  'anime-nani.webp',
+  'anime-toa-nang-luong.webp',
+  'fantasy-hoa-kiem.webp',
+  'fantasy-ma-thuat.webp',
+  'fantasy-tinh-linh.webp',
+  'a_57807030ab60f7ac0c4a1998aa091bbf.webp',
 ];
 
 const terminalScreen = document.getElementById('terminal-screen');
@@ -36,6 +36,16 @@ const cmdNewTab = document.getElementById('cmd-new-tab');
 const cmdLog = document.getElementById('cmd-log');
 const cmdForm = document.getElementById('cmd-form');
 const cmdInput = document.getElementById('cmd-input');
+const cmdPromptUserEl = document.getElementById('cmd-prompt-user');
+
+// Cached viewport & active-screen flags so 60-1000Hz loops never force layout queries
+let viewportW = window.innerWidth;
+let viewportH = window.innerHeight;
+const coarsePointerMql = window.matchMedia('(pointer: coarse)');
+let isCoarsePointer = coarsePointerMql.matches;
+let isTerminalActive = Boolean(terminalScreen && terminalScreen.classList.contains('active'));
+let isProfileActive = Boolean(profileScreen && profileScreen.classList.contains('active'));
+coarsePointerMql.addEventListener?.('change', (e) => { isCoarsePointer = e.matches; });
 
 const presenceEls = {
   avatar: document.getElementById('avatar-image'),
@@ -170,7 +180,7 @@ function getPromptText(tab) {
   } else if (cwd.startsWith('/schale/sensei/')) {
     rel = '~/' + cwd.slice('/schale/sensei/'.length);
   }
-  const host = typeof window !== 'undefined' && window.innerWidth <= 480 ? 'chest' : 'shittim-chest';
+  const host = viewportW <= 480 ? 'chest' : 'shittim-chest';
   return `sensei@${host}:${rel}$`;
 }
 
@@ -226,8 +236,110 @@ function escapeCmdHtml(value) {
   }[character]));
 }
 
+const VALID_SHELL_COMMANDS = [
+  './shittim-auth.shc', 'shittim-auth.shc', './shittim-auth', 'shittim-auth', './shittim-init',
+  './sanctum-vm.shc', 'sanctum-vm.shc', './sanctum-vm', 'sanctum-vm', 'vmstat', 'vm',
+  './profile.shc', 'profile.shc', './profile', 'profile',
+  'neofetch', 'fastfetch', 'fetch', 'kivotos', 'sysinfo', 'students', 'hocsinh', 'roster',
+  'storage', 'luutru', 'sanctum', 'df', 'free', 'vault',
+  'ls', 'dir', 'cd', 'cat', 'view', 'open', 'type', 'more', 'less', 'tree', 'pwd',
+  'help', 'status', 'tasklist', 'ps', 'tasks', 'recruit', 'gacha', 'pyroxene', 'gems', 'pyro',
+  'wallpaper', 'bg', 'nextbg', 'wall', 'warp', 'hyperwarp', 'jump',
+  'arona', 'plana', 'ipconfig', 'ifconfig', 'whoami', 'id', 'uname', 'hostname',
+  'ver', 'winver', 'uptime', 'time', 'date', 'clock', 'ping', 'clear', 'cls',
+  'exit', 'quit', 'close', 'logout', 'todo', 'schedule', 'check', 'done', 'approve',
+  'protocol', 'budget', 'incidents', 'calc', 'code', 'veritas', 'matrix', 'hack',
+  'echo', 'touch', 'mkdir', 'rm', 'sudo',
+];
+
+// Native Shittim Chest Binary (.shc) distinctive signature color map
+const SHC_COLOR_MAP = {
+  'profile.shc': '#00f0ff',
+  'shittim-auth.shc': '#e879f9',
+  'sanctum-vm.shc': '#3ee87d',
+  'shiroko.shc': '#38bdf8',
+  'hoshino.shc': '#f472b6',
+  'yuuka.shc': '#818cf8',
+  'hina.shc': '#c084fc',
+  'kotori.shc': '#fbbf24',
+  'arisu.shc': '#2dd4bf',
+  'mika.shc': '#fda4af',
+  'aru.shc': '#fb7185',
+  'fuuka.shc': '#fb923c',
+  'koharu.shc': '#f9a8d4',
+  'plana.shc': '#d8b4fe',
+  'arona.shc': '#35e8ff',
+  'rio.shc': '#f87171',
+  'toki.shc': '#60a5fa',
+  'kisaki.shc': '#34d399',
+  'miyako.shc': '#93c5fd',
+  'azusa.shc': '#e9d5ff',
+};
+
+function colorizeExeTokens(safeHtml) {
+  return safeHtml.replace(/(\.\/)?([a-z0-9_-]+\.shc)\b/gi, (_full, prefix = '', binName) => {
+    const color = SHC_COLOR_MAP[binName.toLowerCase()] || '#facc15';
+    return `<span class="cmd-exe-token" style="color:${color};font-weight:700;text-shadow:0 0 8px ${color}66;">${prefix || ''}${binName}</span>`;
+  });
+}
+
+const NF_PALETTE_COLORS = ['#334155', '#ff6b8b', '#3ee87d', '#f0b232', '#35e8ff', '#ff7adf', '#a78bfa', '#f8fafc'];
+
+function colorizeNeofetchInfo(safeInfo) {
+  if (/^sensei@(sanctum-vm|shittim-vm|shittim-chest|chest)$/.test(safeInfo.trim())) {
+    return safeInfo.replace(/(sensei)(@)(sanctum-vm|shittim-vm|shittim-chest|chest)/, '<span class="nf-host-user">$1</span><span class="nf-host-at">$2</span><span class="nf-host-name">$3</span>');
+  }
+  if (/^─{8,}$/.test(safeInfo.trim())) {
+    return `<span class="nf-sep">${safeInfo}</span>`;
+  }
+  if (/^\s*Palette\s*:\s*●/.test(safeInfo)) {
+    let idx = 0;
+    const dots = safeInfo.replace(/^(\s*Palette\s*)(:)(\s*)/, '<span class="nf-key">$1</span><span class="nf-sep">$2</span>$3');
+    return dots.replace(/●/g, () => {
+      const c = NF_PALETTE_COLORS[idx % NF_PALETTE_COLORS.length];
+      idx += 1;
+      return `<span style="color:${c};text-shadow:0 0 6px ${c}88;">●</span>`;
+    });
+  }
+  const kvMatch = safeInfo.match(/^(\s*(?:OS|Hệ VM|Lõi ảo|UI|Giao diện|Shell|Khu vực|Học sinh|Học viện|Lưu trữ|Kho đá|Trợ lý)\s*)(:)(\s*)(.*)$/);
+  if (kvMatch) {
+    let val = kvMatch[4];
+    val = val
+      .replace(/Arona/g, '<span class="name-arona">Arona</span>')
+      .replace(/Plana/g, '<span class="name-plana">Plana</span>')
+      .replace(/(Sanctum-VM\s*[0-9.]*)/g, '<span class="tag-sync">$1</span>')
+      .replace(/(\[\d[^\]]*\])/g, '<span class="tag-pass">$1</span>')
+      .replace(/(24,000 Pyroxene)/g, '<span class="tag-sync">$1</span>');
+    return `<span class="nf-key">${kvMatch[1]}</span><span class="nf-sep">${kvMatch[2]}</span>${kvMatch[3]}<span class="nf-val">${val}</span>`;
+  }
+  return safeInfo;
+}
+
 function formatTerminalLine(line) {
-  const safeLine = escapeCmdHtml(line);
+  let safeLine = escapeCmdHtml(line);
+  // Desktop 2-column Sanctum-VM Neofetch row (including partial 24-char logo slice during smooth sweep)
+  if (line.length >= 24 && /^[\s./\\'─│┌┐└┘═<>✦&A-Z-]{22}  /.test(line) && (line.length === 24 || /(sensei@|──────|OS\s*:|Hệ VM\s*:|Lõi ảo\s*:|UI\s*:|Giao diện\s*:|Shell\s*:|Khu vực\s*:|Học sinh\s*:|Học viện\s*:|Lưu trữ\s*:|Kho đá\s*:|Trợ lý\s*:|Palette\s*:)/.test(line.slice(24)))) {
+    const rawLogo = line.slice(0, 22);
+    const safeLogo = escapeCmdHtml(rawLogo);
+    const rawInfo = escapeCmdHtml(line.slice(24));
+    const isBadgeLogo = /SANCTUM-VM|A\.R\.O\.N\.A|P\.L\.A\.N\.A|┌|└/.test(rawLogo);
+    const logoSpan = `<span class="${isBadgeLogo ? 'nf-logo-pink' : 'nf-logo-cyan'}">${safeLogo}</span>`;
+    return rawInfo ? `${logoSpan}  ${colorizeNeofetchInfo(rawInfo)}` : `${logoSpan}  `;
+  }
+  // Mobile single-column Sanctum-VM Neofetch lines
+  if (/^\s*(sensei@(?:sanctum-vm|shittim-vm|shittim-chest|chest)|─{12,}|(?:OS|Hệ VM|Lõi ảo|UI|Giao diện|Shell|Khu vực|Học sinh|Học viện|Lưu trữ|Kho đá|Trợ lý|Palette)\s*:.*)$/.test(line)) {
+    return colorizeNeofetchInfo(safeLine);
+  }
+  if (/^\s*│\s*A\.R\.O\.N\.A\s*(?:\/\/|&)\s*P\.L\.A\.N\.A\s*│/.test(line)) {
+    return safeLine
+      .replace(/│/g, '<span class="cmd-dossier-border">│</span>')
+      .replace('A.R.O.N.A', '<span class="name-arona">A.R.O.N.A</span>')
+      .replace('P.L.A.N.A', '<span class="name-plana">P.L.A.N.A</span>');
+  }
+  // Pure JetBrains Mono ASCII spinner [  /   ], [  -   ], [  \   ], [  |   ]
+  if (/^\s*\[\s*[/\-\\|]\s*\]/.test(line)) {
+    return safeLine.replace(/^(\s*)(\[\s*[/\-\\|]\s*\])(.*)$/, '$1<span class="tag-spin">$2</span><span class="cmd-spin-msg">$3</span>');
+  }
   if (/^\s*\[\s*(PASS|OK)\s*\]/i.test(line)) {
     return safeLine.replace(/\[\s*(PASS|OK)\s*\]/i, '<span class="tag-pass">[ PASS ]</span>');
   }
@@ -241,7 +353,7 @@ function formatTerminalLine(line) {
     return safeLine.replace(/\[DIR\]/i, '<span class="cmd-dir">[DIR]</span>');
   }
   if (/^\s*\[EXEC\]/i.test(safeLine)) {
-    return safeLine.replace(/\[EXEC\]/i, '<span class="cmd-exec">[EXEC]</span>');
+    return colorizeExeTokens(safeLine.replace(/\[EXEC\]/i, '<span class="cmd-exec">[EXEC]</span>'));
   }
   if (/^\s*\[FILE\]/i.test(safeLine)) {
     return safeLine.replace(/\[FILE\]/i, '<span class="cmd-file">[FILE]</span>');
@@ -252,155 +364,743 @@ function formatTerminalLine(line) {
   if (safeLine.includes('[ ]')) {
     safeLine = safeLine.replace(/\[\s*\]/g, '<span style="color: #f0b232; font-weight: 700;">[ ]</span>');
   }
-  if (/^\s*[┌└├│╔║╠╚═─]/.test(safeLine)) {
+  // Tree output lines: keep tree connectors cyan while highlighting .shc binaries and directories
+  const treeMatch = safeLine.match(/^((?:│\s+|\s{4})*[├└]──\s+)(.+)$/);
+  if (treeMatch) {
+    const [, branch, entry] = treeMatch;
+    if (/\.shc$/i.test(entry)) {
+      return `<span class="cmd-dossier-border">${branch}</span>${colorizeExeTokens(entry)}`;
+    }
+    if (/^(documents|student_records|pyroxene_vault)\/?$/.test(entry)) {
+      return `<span class="cmd-dossier-border">${branch}</span><span class="cmd-dir">${entry}</span>`;
+    }
+    return `<span class="cmd-dossier-border">${branch}</span><span class="cmd-file">${entry}</span>`;
+  }
+  if (/^\s*[┌└├│╔║╠╚═─╭╰]/.test(safeLine)) {
     return `<span class="cmd-dossier-border">${safeLine}</span>`;
   }
-  if (/^\s*([A-Za-z0-9_💎🎫🪙📦\s\-]{2,20})\s*:\s*/.test(safeLine) && !/^(http|https|sensei@|uid=)/i.test(safeLine.trim())) {
-    return safeLine.replace(/^(\s*[^:]+:)/, '<span class="cmd-dossier-label">$1</span>');
+  if (/^\s*&gt;\s*AUTH(\s+PHRASE)?:/i.test(safeLine)) {
+    return safeLine
+      .replace(/^(\s*&gt;\s*AUTH(?:\s+PHRASE)?:)/i, '<span class="cmd-auth-phrase">$1</span>')
+      .replace(/(\/\/.*)$/, '<span class="cmd-comment">$1</span>');
+  }
+  if (/^\s*OPERATOR\s*:/i.test(safeLine)) {
+    let out = safeLine.replace(/^(\s*OPERATOR\s*:)/i, '<span class="cmd-dossier-label">$1</span>');
+    out = out.replace(/\b(PLANA)\b/, '<span class="name-plana">$1</span>');
+    out = out.replace(/(ARONA(?:-SENPAI|-[A-Z]*)?)/, '<span class="name-arona">$1</span>');
+    return out;
+  }
+  if (/^\s*STATUS\s*:/i.test(safeLine)) {
+    let out = safeLine.replace(/^(\s*STATUS\s*:)/i, '<span class="cmd-dossier-label">$1</span>');
+    out = out.replace(/(\(100%[^)]*\)?)/, '<span class="tag-resonance">$1</span>');
+    return out;
+  }
+  if (/^\s*([A-Za-zÀ-ỹ0-9_💎🎫🪙📦🔑🔮•★#\s\-\/]{2,26})\s*:\s*/.test(safeLine) && !/^(http|https|sensei@|uid=)/i.test(safeLine.trim())) {
+    return colorizeExeTokens(safeLine.replace(/^(\s*[^:]+:)/, '<span class="cmd-dossier-label">$1</span>'));
   }
   if (/^\s*\/\//.test(line)) {
     return `<span class="cmd-comment">${safeLine}</span>`;
   }
-  if (/^\s*&gt;\s*AUTH PHRASE:/i.test(safeLine)) {
-    return safeLine.replace(/&gt;\s*AUTH PHRASE:/i, '<span class="cmd-auth-phrase">&gt; AUTH PHRASE:</span>');
+  if (safeLine.includes('[Kernel')) {
+    return safeLine.replace(/\[(Kernel[^\]]*)(\]?)/, '[<span class="cmd-kernel">$1</span>$2');
   }
-  if (/OPERATOR\s*:\s*PLANA &amp; ARONA-SENPAI/i.test(safeLine)) {
-    return safeLine
-      .replace('PLANA', '<span class="name-plana">PLANA</span>')
-      .replace('ARONA-SENPAI', '<span class="name-arona">ARONA-SENPAI</span>');
-  }
-  if (safeLine.includes('(100% RESONANCE)')) {
-    return safeLine.replace('(100% RESONANCE)', '<span class="tag-sync" style="background: rgba(53,232,255,0.12); padding: 1px 6px; border-radius: 4px; border: 1px solid rgba(53,232,255,0.3);">(100% RESONANCE)</span>');
-  }
-  if (safeLine.includes('Kernel v2.4.0-kivotos (x86_64)')) {
-    return safeLine.replace('Kernel v2.4.0-kivotos (x86_64)', '<span class="cmd-kernel">Kernel v2.4.0-kivotos (x86_64)</span>');
-  }
-  if (/&gt;&gt;\s*(PRESS ENTER|TOUCH SCREEN|CLICK)/i.test(safeLine)) {
+  if (/^&gt;&gt;\s*(PRESS|TOUCH|CLICK|Gõ)/i.test(safeLine) || /&gt;&gt;\s*(PRESS ENTER|TOUCH SCREEN|CLICK)/i.test(safeLine)) {
     return `<span class="tag-touch-prompt">${safeLine}</span>`;
   }
-  if (/^\s*sensei@(shittim-chest|chest):[^$]*\$\s*/.test(safeLine)) {
-    return `<span class="cmd-user-prompt">${safeLine}</span>`;
+  const promptMatch = safeLine.match(/^(\s*sensei@(?:shittim-chest|chest):[^$]*\$)(\s*)(.*)$/);
+  if (promptMatch) {
+    const [, promptPart, spacePart, cmdPart] = promptMatch;
+    if (!cmdPart) {
+      return `<span class="cmd-user-prompt">${promptPart}${spacePart}</span>`;
+    }
+    const tokens = cmdPart.split(/(\s+)/);
+    const firstCmd = tokens[0] || '';
+    const isValid = VALID_SHELL_COMMANDS.includes(firstCmd.toLowerCase());
+    const coloredCmd = tokens.map((tok, idx) => {
+      if (idx === 0) {
+        const cleanBin = tok.replace(/^\.\//, '').toLowerCase();
+        if (/\.shc$/i.test(cleanBin) && (isValid || SHC_COLOR_MAP[cleanBin])) {
+          return colorizeExeTokens(tok);
+        }
+        return `<span class="${isValid ? 'cmd-exec' : 'cmd-fish-pending'}">${tok}</span>`;
+      }
+      if (/^--?[a-z0-9-]+/i.test(tok)) {
+        return `<span class="cmd-fish-flag">${tok}</span>`;
+      }
+      if (/\.shc$/i.test(tok)) {
+        return colorizeExeTokens(tok);
+      }
+      return tok;
+    }).join('');
+    return `<span class="cmd-user-prompt">${promptPart}</span>${spacePart}${coloredCmd}`;
+  }
+  if (/\.shc\b/i.test(safeLine)) {
+    return colorizeExeTokens(safeLine);
   }
   return safeLine;
 }
 
-let scrollPending = false;
-function scrollTerminalToBottom() {
-  const tab = typeof activeCmdTab === 'function' ? activeCmdTab() : null;
-  if (tab && tab.boot) return;
-  const cmdBody = document.querySelector('.cmd-body');
-  if (cmdBody && !scrollPending) {
-    scrollPending = true;
-    requestAnimationFrame(() => {
-      cmdBody.scrollTop = cmdBody.scrollHeight;
-      scrollPending = false;
-    });
-  }
+const HYPR_EASINGS = {
+  md3Standard: 'cubic-bezier(0.2, 0, 0, 1)',
+  md3Decel: 'cubic-bezier(0.05, 0.7, 0.1, 1)',
+  md3Accel: 'cubic-bezier(0.3, 0, 0.8, 0.15)',
+  menuDecel: 'cubic-bezier(0.1, 1, 0, 1)',
+  expressiveFast: 'cubic-bezier(0.42, 1.67, 0.21, 0.90)',
+  expressiveSlow: 'cubic-bezier(0.39, 1.29, 0.35, 0.98)',
+};
+
+function prefersReducedMotion() { return false; }
+document.documentElement.classList.remove('reduce-motion');
+try { localStorage.removeItem('pro5-motion'); } catch (_) {}
+const terminalMotionPreference = { get matches() { return prefersReducedMotion(); } };
+const terminalAnimations = new WeakMap();
+function animateTerminalElement(element, frames, duration = 240, easing = HYPR_EASINGS.md3Decel) {
+  if (!element) return null;
+  terminalAnimations.get(element)?.cancel();
+  if (terminalMotionPreference.matches || document.hidden || !element.animate) return null;
+  const animation = element.animate(frames, { duration, easing });
+  terminalAnimations.set(element, animation);
+  return animation;
 }
 
-let terminalRenderTimer = null;
-let lastTerminalRender = -Infinity;
-let renderedTerminalTab = null;
-let renderedTerminalLines = [];
+const kittyWindowEl = document.querySelector('.cmd-window');
+const kittyBodyEl = document.querySelector('.cmd-body');
+
+let scrollRafId = null;
+let lastScrollFrameTime = 0;
+function scrollTerminalToBottom(instant = false) {
+  const tab = typeof activeCmdTab === 'function' ? activeCmdTab() : null;
+  if (!kittyBodyEl) return;
+  if (tab && tab.boot && viewportW > 520) return;
+  if (instant || terminalMotionPreference.matches) {
+    kittyBodyEl.scrollTop = kittyBodyEl.scrollHeight;
+    return;
+  }
+  if (scrollRafId !== null) return;
+  lastScrollFrameTime = performance.now();
+  const stepScroll = (now) => {
+    const dt = Math.min(0.05, Math.max(0.005, (now - lastScrollFrameTime) / 1000));
+    lastScrollFrameTime = now;
+    const targetScroll = Math.max(0, kittyBodyEl.scrollHeight - kittyBodyEl.clientHeight);
+    const diff = targetScroll - kittyBodyEl.scrollTop;
+    if (Math.abs(diff) <= 0.8) {
+      kittyBodyEl.scrollTop = targetScroll;
+      scrollRafId = null;
+      lastScrollFrameTime = 0;
+      wakeKittyCursor();
+      return;
+    }
+    // Gentle smooth scroll (capped per visual frame so even after a GC/tab stall it never snaps)
+    const alpha = 1 - Math.exp(-dt / 0.175);
+    const maxStep = Math.min(20, 15 * (dt / 0.016));
+    const step = Math.sign(diff) * Math.min(Math.abs(diff * alpha), maxStep);
+    kittyBodyEl.scrollTop += Math.abs(step) < 0.6 ? Math.sign(diff) * 0.6 : step;
+    scrollRafId = requestAnimationFrame(stepScroll);
+  };
+  scrollRafId = requestAnimationFrame(stepScroll);
+}
+
+/* ==========================================================================
+   KITTY TERMINAL GPU CURSOR & ELASTIC CURSOR_TRAIL SHADER ENGINE
+   (Models kovidgoyal/kitty cursor_trail.glsl 4-corner directional decay)
+   ========================================================================== */
 const terminalBeam = document.createElement('span');
 terminalBeam.className = 'terminal-beam';
 terminalBeam.setAttribute('aria-hidden', 'true');
-let terminalBeamPosition = null;
-let terminalBeamAnimation = null;
-const terminalTrail = document.createElement('span');
-terminalTrail.className = 'terminal-cursor-trail';
-terminalTrail.setAttribute('aria-hidden', 'true');
-document.body.appendChild(terminalTrail);
+
+const kittyCanvas = document.createElement('canvas');
+kittyCanvas.className = 'kitty-cursor-canvas';
+kittyCanvas.setAttribute('aria-hidden', 'true');
+if (kittyWindowEl) {
+  kittyWindowEl.appendChild(kittyCanvas);
+}
+const kittyCtx = kittyCanvas.getContext('2d');
+
+// Content-locked DOM caret inside .cmd-body so native GPU touch/wheel scrolling has 0.00px drift!
+const kittyDomCaret = document.createElement('span');
+kittyDomCaret.className = 'kitty-dom-caret caret-hidden';
+kittyDomCaret.setAttribute('aria-hidden', 'true');
+if (kittyBodyEl) {
+  kittyBodyEl.appendChild(kittyDomCaret);
+}
+
+const kittyInputMirror = document.createElement('span');
+kittyInputMirror.setAttribute('aria-hidden', 'true');
+kittyInputMirror.style.cssText = 'position:fixed;top:-9999px;left:-9999px;visibility:hidden;white-space:pre;pointer-events:none;';
+document.body.appendChild(kittyInputMirror);
+
+const KITTY_CORNER_SIGNS = [
+  { sx: -1, sy: -1 }, // TL
+  { sx: 1, sy: -1 },  // TR
+  { sx: 1, sy: 1 },   // BR
+  { sx: -1, sy: 1 },  // BL
+];
+
+const kittyState = {
+  initialized: false,
+  warpingOut: false,
+  rafId: null,
+  lastFrameTime: 0,
+  lastMoveTime: performance.now(),
+  lastScrollTop: 0,
+  lastTargetX: -1,
+  lastTargetY: -1,
+  headX: 0,
+  headY: 0,
+  domX: -999,
+  domY: -999,
+  domH: -1,
+  domColor: '',
+  domDimmed: null,
+  usingCanvasTrail: false,
+  dpr: 1,
+  winW: 0,
+  winH: 0,
+  inputFontCached: false,
+  inputPadL: 0,
+  inputFontSize: 13.5,
+  mirrorText: '',
+  mirrorWidth: 0,
+  corners: [
+    { x: 0, y: 0 },
+    { x: 0, y: 0 },
+    { x: 0, y: 0 },
+    { x: 0, y: 0 },
+  ],
+};
+
+function syncKittyCanvasSize() {
+  if (!kittyWindowEl || !kittyCtx) return;
+  const w = kittyWindowEl.offsetWidth;
+  const h = kittyWindowEl.offsetHeight;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (w > 0 && h > 0 && (w !== kittyState.winW || h !== kittyState.winH || dpr !== kittyState.dpr)) {
+    kittyState.winW = w;
+    kittyState.winH = h;
+    kittyState.dpr = dpr;
+    kittyCanvas.width = Math.round(w * dpr);
+    kittyCanvas.height = Math.round(h * dpr);
+  }
+}
+
+if (typeof ResizeObserver === 'function' && kittyWindowEl) {
+  const kittyRo = new ResizeObserver(() => {
+    if (!isTerminalActive) return;
+    kittyState.inputFontCached = false;
+    syncKittyCanvasSize();
+    wakeKittyCursor(true);
+  });
+  kittyRo.observe(kittyWindowEl);
+}
+window.addEventListener('resize', () => {
+  viewportW = window.innerWidth;
+  viewportH = window.innerHeight;
+  kittyState.inputFontCached = false;
+  kittyState.mirrorText = '\0';
+  if (isTerminalActive) {
+    syncKittyCanvasSize();
+    wakeKittyCursor(true);
+  }
+}, { passive: true });
+
+function convexHull8(pts) {
+  const sorted = pts.slice().sort((a, b) => (a.x - b.x) || (a.y - b.y));
+  const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const lower = [];
+  for (let i = 0; i < sorted.length; i += 1) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], sorted[i]) <= 0) {
+      lower.pop();
+    }
+    lower.push(sorted[i]);
+  }
+  const upper = [];
+  for (let i = sorted.length - 1; i >= 0; i -= 1) {
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], sorted[i]) <= 0) {
+      upper.pop();
+    }
+    upper.push(sorted[i]);
+  }
+  lower.pop();
+  upper.pop();
+  return lower.concat(upper);
+}
+
+function getOffsetInCmdBody(el) {
+  let x = 0;
+  let y = 0;
+  let cur = el;
+  while (cur && cur !== kittyBodyEl) {
+    x += cur.offsetLeft || 0;
+    y += cur.offsetTop || 0;
+    cur = cur.offsetParent;
+  }
+  return { x, y };
+}
+
+function getKittyCursorTarget() {
+  if (!kittyWindowEl || !kittyBodyEl || !terminalScreen.classList.contains('active') || kittyState.warpingOut || terminalMotionPreference.matches || document.hidden) {
+    return { visible: false };
+  }
+  if (kittyWindowEl.offsetWidth <= 0 || kittyWindowEl.offsetHeight <= 0) return { visible: false };
+  const bodyOriginX = (kittyBodyEl.offsetLeft || 0) + (kittyBodyEl.clientLeft || 0) - (kittyBodyEl.scrollLeft || 0);
+  const bodyOriginY = (kittyBodyEl.offsetTop || 0) + (kittyBodyEl.clientTop || 0) - (kittyBodyEl.scrollTop || 0);
+  const tab = activeCmdTab();
+  if (!tab) return { visible: false };
+
+  if ((tab.typing || tab.boot) && terminalBeam.isConnected) {
+    const beamH = terminalBeam.offsetHeight;
+    if (beamH > 0) {
+      const isBoot = Boolean(tab.boot);
+      const restingBoot = isBoot && !tab.typing;
+      const off = getOffsetInCmdBody(terminalBeam);
+      const contentX = off.x;
+      const contentY = off.y;
+      return {
+        visible: true,
+        x: bodyOriginX + contentX,
+        y: bodyOriginY + contentY,
+        contentX,
+        contentY,
+        w: 2.2,
+        h: Math.max(12, beamH),
+        headColor: isBoot ? '#7df0ff' : '#ff94e6',
+        midColor: isBoot ? 'rgba(167, 139, 250, 0.34)' : 'rgba(53, 232, 255, 0.32)',
+        tailColor: isBoot ? 'rgba(216, 180, 254, 0.62)' : 'rgba(255, 122, 223, 0.62)',
+        glowColor: isBoot ? 'rgba(53, 232, 255, 0.8)' : 'rgba(255, 122, 223, 0.8)',
+        blinking: restingBoot,
+        dimmed: false,
+      };
+    }
+  }
+
+  if (tab.interactive && !tab.typing && cmdInput && !cmdForm.classList.contains('hidden')) {
+    const inW = cmdInput.offsetWidth;
+    const inH = cmdInput.offsetHeight;
+    if (inW > 0 && inH > 0) {
+      if (!kittyState.inputFontCached) {
+        const cs = window.getComputedStyle(cmdInput);
+        kittyInputMirror.style.font = cs.font;
+        kittyInputMirror.style.letterSpacing = cs.letterSpacing;
+        kittyState.inputPadL = parseFloat(cs.paddingLeft) || 0;
+        kittyState.inputFontSize = parseFloat(cs.fontSize) || 13.5;
+        kittyState.inputFontCached = true;
+        kittyState.mirrorText = '\0';
+      }
+      const caretIdx = typeof cmdInput.selectionStart === 'number' ? cmdInput.selectionStart : cmdInput.value.length;
+      const sliceStr = caretIdx > 0 ? cmdInput.value.slice(0, caretIdx) : '';
+      let textW = 0;
+      if (sliceStr.length > 0) {
+        if (kittyState.mirrorText !== sliceStr) {
+          kittyInputMirror.textContent = sliceStr;
+          kittyState.mirrorWidth = kittyInputMirror.getBoundingClientRect().width;
+          kittyState.mirrorText = sliceStr;
+        }
+        textW = kittyState.mirrorWidth;
+      }
+      const off = getOffsetInCmdBody(cmdInput);
+      const minX = off.x + kittyState.inputPadL;
+      const maxX = off.x + inW - 2.5;
+      const rawX = minX + textW - (cmdInput.scrollLeft || 0);
+      const contentX = Math.max(minX, Math.min(maxX, rawX));
+      const h = Math.max(13, Math.round(kittyState.inputFontSize * 1.2));
+      const contentY = off.y + (inH - h) * 0.5;
+      const focused = document.activeElement === cmdInput;
+      return {
+        visible: true,
+        x: bodyOriginX + contentX,
+        y: bodyOriginY + contentY,
+        contentX,
+        contentY,
+        w: 2.2,
+        h,
+        headColor: '#35e8ff',
+        midColor: 'rgba(167, 139, 250, 0.38)',
+        tailColor: 'rgba(255, 122, 223, 0.65)',
+        glowColor: 'rgba(53, 232, 255, 0.85)',
+        blinking: focused,
+        dimmed: !focused,
+      };
+    }
+  }
+
+  return { visible: false };
+}
+
+function snapKittyCornersTo(tCorners) {
+  for (let i = 0; i < 4; i += 1) {
+    kittyState.corners[i].x = tCorners[i].x;
+    kittyState.corners[i].y = tCorners[i].y;
+  }
+}
+
+function stepKittyFrame(now) {
+  kittyState.rafId = null;
+  if (!kittyCtx || !kittyWindowEl) return;
+  syncKittyCanvasSize();
+  const { winW, winH, dpr } = kittyState;
+  if (winW <= 0 || winH <= 0) return;
+
+  const dt = kittyState.lastFrameTime > 0 ? Math.min(0.05, Math.max(0.001, (now - kittyState.lastFrameTime) / 1000)) : 0.016;
+  kittyState.lastFrameTime = now;
+
+  // Compensate cursor & trail Y by .cmd-body scroll delta BEFORE reading target so scrolling NEVER moves/trails the cursor!
+  const currScrollTop = kittyBodyEl ? kittyBodyEl.scrollTop : 0;
+  const dScroll = kittyState.initialized ? (currScrollTop - kittyState.lastScrollTop) : 0;
+  kittyState.lastScrollTop = currScrollTop;
+  if (dScroll !== 0 && kittyState.initialized) {
+    kittyState.headY -= dScroll;
+    kittyState.lastTargetY -= dScroll;
+    for (let i = 0; i < 4; i += 1) {
+      kittyState.corners[i].y -= dScroll;
+    }
+  }
+
+  const target = getKittyCursorTarget();
+  if (cmdInput) {
+    cmdInput.classList.toggle('kitty-caret-active', Boolean(target.visible && !terminalMotionPreference.matches));
+  }
+
+  kittyCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  kittyCtx.clearRect(0, 0, winW, winH);
+
+  if (!target.visible) {
+    kittyState.initialized = false;
+    kittyState.usingCanvasTrail = false;
+    kittyState.lastFrameTime = 0;
+    kittyDomCaret.classList.add('caret-hidden');
+    return;
+  }
+
+  const tCorners = [
+    { x: target.x, y: target.y },
+    { x: target.x + target.w, y: target.y },
+    { x: target.x + target.w, y: target.y + target.h },
+    { x: target.x, y: target.y + target.h },
+  ];
+
+  if (!kittyState.initialized) {
+    snapKittyCornersTo(tCorners);
+    kittyState.headX = target.x;
+    kittyState.headY = target.y;
+    kittyState.initialized = true;
+    kittyState.lastScrollTop = currScrollTop;
+    kittyState.lastTargetX = target.x;
+    kittyState.lastTargetY = target.y;
+    kittyState.lastMoveTime = now;
+  } else {
+    const movedDist = Math.hypot(target.x - kittyState.lastTargetX, target.y - kittyState.lastTargetY);
+    if (movedDist > 0.4) {
+      if (movedDist > 460) {
+        const ratio = 340 / movedDist;
+        kittyState.headX = target.x - (target.x - kittyState.headX) * ratio;
+        kittyState.headY = target.y - (target.y - kittyState.headY) * ratio;
+        for (let i = 0; i < 4; i += 1) {
+          kittyState.corners[i].x = tCorners[i].x - (tCorners[i].x - kittyState.corners[i].x) * ratio;
+          kittyState.corners[i].y = tCorners[i].y - (tCorners[i].y - kittyState.corners[i].y) * ratio;
+        }
+      }
+      kittyState.lastTargetX = target.x;
+      kittyState.lastTargetY = target.y;
+      kittyState.lastMoveTime = now;
+    }
+  }
+
+  // ASYMMETRIC HEAD MOTION (O(1) lastIndexOf check — zero array allocations per frame!):
+  const activeTab = activeCmdTab();
+  let hasCharsOnLastLine = false;
+  if (activeTab && activeTab.typing && activeTab.log.length > 0) {
+    const lastNl = activeTab.log.lastIndexOf('\n');
+    hasCharsOnLastLine = (activeTab.log.length - (lastNl + 1)) > 0;
+  }
+  const sameRow = Math.abs(target.y - kittyState.headY) < 5;
+  const isTypingCharOnRow = Boolean(activeTab && activeTab.typing && !activeTab.rowGlideMode && hasCharsOnLastLine);
+  const isInteractiveStep = Boolean(activeTab && activeTab.interactive && !activeTab.typing && sameRow && Math.abs(target.x - kittyState.headX) <= 24);
+  if (isTypingCharOnRow || isInteractiveStep) {
+    kittyState.headX = target.x;
+    kittyState.headY = target.y;
+  } else {
+    const TAU_HEAD_GLIDE = 0.060;
+    const glideAlpha = 1 - Math.exp(-dt / TAU_HEAD_GLIDE);
+    kittyState.headX += (target.x - kittyState.headX) * glideAlpha;
+    kittyState.headY += (target.y - kittyState.headY) * glideAlpha;
+    if (Math.hypot(target.x - kittyState.headX, target.y - kittyState.headY) < 0.4) {
+      kittyState.headX = target.x;
+      kittyState.headY = target.y;
+    }
+  }
+
+  const headErr = Math.hypot(target.x - kittyState.headX, target.y - kittyState.headY);
+  const headCorners = [
+    { x: kittyState.headX, y: kittyState.headY },
+    { x: kittyState.headX + target.w, y: kittyState.headY },
+    { x: kittyState.headX + target.w, y: kittyState.headY + target.h },
+    { x: kittyState.headX, y: kittyState.headY + target.h },
+  ];
+
+  const tcx = kittyState.headX + target.w * 0.5;
+  const tcy = kittyState.headY + target.h * 0.5;
+  const ccx = (kittyState.corners[0].x + kittyState.corners[1].x + kittyState.corners[2].x + kittyState.corners[3].x) * 0.25;
+  const ccy = (kittyState.corners[0].y + kittyState.corners[1].y + kittyState.corners[2].y + kittyState.corners[3].y) * 0.25;
+  const dx = tcx - ccx;
+  const dy = tcy - ccy;
+  const centerDist = Math.hypot(dx, dy);
+
+  const TAU_FAST = 0.082;
+  const TAU_SLOW = 0.245;
+  let maxCornerErr = headErr;
+  for (let i = 0; i < 4; i += 1) {
+    const sign = KITTY_CORNER_SIGNS[i];
+    let tau = 0.068;
+    if (centerDist > 0.5) {
+      const ndot = Math.max(-1, Math.min(1, (dx * sign.sx + dy * sign.sy) / (centerDist * Math.SQRT2)));
+      const t = (ndot + 1) * 0.5;
+      tau = TAU_SLOW + (TAU_FAST - TAU_SLOW) * t;
+    }
+    const alpha = 1 - Math.exp(-dt / tau);
+    kittyState.corners[i].x += (headCorners[i].x - kittyState.corners[i].x) * alpha;
+    kittyState.corners[i].y += (headCorners[i].y - kittyState.corners[i].y) * alpha;
+    const err = Math.hypot(tCorners[i].x - kittyState.corners[i].x, tCorners[i].y - kittyState.corners[i].y);
+    if (err > maxCornerErr) maxCornerErr = err;
+  }
+
+  // Update content-space DOM caret inside .cmd-body ONLY when coordinates/style actually change
+  if (
+    Math.abs(target.contentX - kittyState.domX) > 0.15 ||
+    Math.abs(target.contentY - kittyState.domY) > 0.15 ||
+    Math.abs(target.h - kittyState.domH) > 0.2 ||
+    target.headColor !== kittyState.domColor ||
+    target.dimmed !== kittyState.domDimmed
+  ) {
+    kittyState.domX = target.contentX;
+    kittyState.domY = target.contentY;
+    kittyState.domH = target.h;
+    kittyState.domColor = target.headColor;
+    kittyState.domDimmed = target.dimmed;
+    kittyDomCaret.style.transform = `translate3d(${target.contentX.toFixed(2)}px, ${target.contentY.toFixed(2)}px, 0)`;
+    kittyDomCaret.style.height = `${target.h.toFixed(1)}px`;
+    kittyDomCaret.style.background = target.headColor;
+    kittyDomCaret.style.boxShadow = target.dimmed ? 'none' : `0 0 9px ${target.glowColor}`;
+  }
+
+  const useCanvasTrail = maxCornerErr > 0.55;
+  kittyState.usingCanvasTrail = useCanvasTrail;
+
+  if (!useCanvasTrail) {
+    kittyDomCaret.classList.remove('caret-hidden');
+    kittyDomCaret.classList.toggle('caret-blink', Boolean(target.blinking && !target.dimmed));
+    kittyDomCaret.classList.toggle('caret-dimmed', Boolean(target.dimmed));
+    kittyState.lastFrameTime = 0;
+    return;
+  }
+
+  kittyDomCaret.classList.add('caret-hidden');
+
+  // Clip drawing to .cmd-body so cursor/trail never overlaps .cmd-titlebar
+  const bodyTop = kittyBodyEl ? kittyBodyEl.offsetTop : 38;
+  const bodyHeight = kittyBodyEl ? kittyBodyEl.offsetHeight : Math.max(0, winH - bodyTop);
+  kittyCtx.save();
+  kittyCtx.beginPath();
+  kittyCtx.rect(0, bodyTop, winW, bodyHeight);
+  kittyCtx.clip();
+
+  if (maxCornerErr > 0.65) {
+    const hull = convexHull8(kittyState.corners.concat(headCorners));
+    if (hull.length >= 3) {
+      const grad = kittyCtx.createLinearGradient(ccx, ccy, tcx, tcy);
+      grad.addColorStop(0, 'rgba(53, 232, 255, 0.04)');
+      grad.addColorStop(0.5, target.midColor);
+      grad.addColorStop(1, target.tailColor);
+      kittyCtx.fillStyle = grad;
+      kittyCtx.beginPath();
+      kittyCtx.moveTo(hull[0].x, hull[0].y);
+      for (let i = 1; i < hull.length; i += 1) {
+        kittyCtx.lineTo(hull[i].x, hull[i].y);
+      }
+      kittyCtx.closePath();
+      kittyCtx.fill();
+    }
+  }
+
+  // Zero-Gaussian-blur dual-rect glow (avoids expensive CPU ctx.shadowBlur raster pass!)
+  if (!target.dimmed) {
+    kittyCtx.globalAlpha = 0.24;
+    kittyCtx.fillStyle = target.headColor;
+    kittyCtx.fillRect(kittyState.headX - 1.8, kittyState.headY - 1, target.w + 3.6, target.h + 2);
+  }
+  kittyCtx.globalAlpha = target.dimmed ? 0.42 : 1;
+  kittyCtx.fillStyle = target.headColor;
+  kittyCtx.fillRect(kittyState.headX, kittyState.headY, target.w, target.h);
+  kittyCtx.restore();
+
+  kittyState.rafId = requestAnimationFrame(stepKittyFrame);
+}
+
+function wakeKittyCursor(snapIfHidden = false) {
+  if (terminalMotionPreference.matches || !terminalScreen.classList.contains('active')) return;
+  if (snapIfHidden) {
+    kittyState.lastFrameTime = 0;
+  }
+  if (kittyState.rafId === null) {
+    kittyState.rafId = requestAnimationFrame(stepKittyFrame);
+  }
+}
+
+if (kittyBodyEl) {
+  kittyBodyEl.addEventListener('scroll', () => {
+    if (terminalMotionPreference.matches || !terminalScreen.classList.contains('active')) return;
+    const tab = activeCmdTab();
+    // Manual scroll while idle: immediately snap any lingering trail into content-locked DOM caret inside .cmd-body!
+    if ((!tab || !tab.typing) && scrollRafId === null) {
+      if (kittyState.rafId !== null) {
+        cancelAnimationFrame(kittyState.rafId);
+        kittyState.rafId = null;
+      }
+      const target = getKittyCursorTarget();
+      if (kittyCtx && kittyState.winW > 0 && kittyState.winH > 0) {
+        kittyCtx.setTransform(kittyState.dpr, 0, 0, kittyState.dpr, 0, 0);
+        kittyCtx.clearRect(0, 0, kittyState.winW, kittyState.winH);
+      }
+      kittyState.lastScrollTop = kittyBodyEl.scrollTop;
+      kittyState.usingCanvasTrail = false;
+      kittyState.lastFrameTime = 0;
+      if (target.visible) {
+        kittyState.headX = target.x;
+        kittyState.headY = target.y;
+        kittyState.lastTargetX = target.x;
+        kittyState.lastTargetY = target.y;
+        snapKittyCornersTo([
+          { x: target.x, y: target.y },
+          { x: target.x + target.w, y: target.y },
+          { x: target.x + target.w, y: target.y + target.h },
+          { x: target.x, y: target.y + target.h },
+        ]);
+        kittyDomCaret.style.transform = `translate3d(${target.contentX.toFixed(2)}px, ${target.contentY.toFixed(2)}px, 0)`;
+        kittyDomCaret.style.height = `${target.h.toFixed(1)}px`;
+        kittyDomCaret.style.background = target.headColor;
+        kittyDomCaret.style.boxShadow = target.dimmed ? 'none' : `0 0 9px ${target.glowColor}`;
+        kittyDomCaret.classList.remove('caret-hidden');
+        kittyDomCaret.classList.toggle('caret-blink', Boolean(target.blinking && !target.dimmed));
+        kittyDomCaret.classList.toggle('caret-dimmed', Boolean(target.dimmed));
+      }
+      return;
+    }
+
+    if (kittyState.usingCanvasTrail) {
+      if (kittyState.rafId !== null) {
+        cancelAnimationFrame(kittyState.rafId);
+        kittyState.rafId = null;
+      }
+      stepKittyFrame(performance.now());
+    } else if (kittyState.initialized) {
+      const curr = kittyBodyEl.scrollTop;
+      const dScroll = curr - kittyState.lastScrollTop;
+      kittyState.lastScrollTop = curr;
+      if (dScroll !== 0) {
+        kittyState.headY -= dScroll;
+        kittyState.lastTargetY -= dScroll;
+        for (let i = 0; i < 4; i += 1) {
+          kittyState.corners[i].y -= dScroll;
+        }
+      }
+    }
+  }, { passive: true });
+}
+
+let terminalRenderRaf = null;
+let renderedTerminalTab = null;
+let renderedTerminalLines = [];
+let lastRenderedPromptStr = '';
 function renderTerminalLines(tab) {
   const lines = tab.log.split('\n');
   const changedTab = renderedTerminalTab !== tab.id;
+  const prevLineCount = renderedTerminalLines.length;
   terminalBeam.remove();
   if (changedTab) {
     cmdLog.replaceChildren();
     renderedTerminalLines = [];
-    terminalBeamPosition = null;
   }
   while (cmdLog.children.length > lines.length) cmdLog.lastElementChild.remove();
-  const fragment = document.createDocumentFragment();
-  lines.forEach((line, index) => {
+  let fragment = null;
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
     let node = cmdLog.children[index];
     if (!node) {
       node = document.createElement('span');
-      node.className = 'terminal-output-line';
+      node.className = (!changedTab && index >= prevLineCount && prevLineCount > 0 && line.trim())
+        ? 'terminal-output-line kitty-line-enter'
+        : 'terminal-output-line';
+      if (!fragment) fragment = document.createDocumentFragment();
       fragment.appendChild(node);
     }
     if (changedTab || renderedTerminalLines[index] !== line ||
-        (index === renderedTerminalLines.length - 1) !== (index === lines.length - 1) ||
+        (index === prevLineCount - 1) !== (index === lines.length - 1) ||
         !node.hasChildNodes()) {
       node.innerHTML = formatTerminalLine(line);
-      // Keep blank lines and original pre-wrap layout without extra margins.
       if (index < lines.length - 1) node.appendChild(document.createTextNode('\n'));
     }
-  });
-  cmdLog.appendChild(fragment);
+  }
+  if (fragment) cmdLog.appendChild(fragment);
   renderedTerminalLines = lines;
   renderedTerminalTab = tab.id;
-  if (tab.typing) {
+  if ((tab.typing || tab.boot) && cmdLog.lastElementChild) {
     cmdLog.lastElementChild.appendChild(terminalBeam);
-    const position = terminalBeam.getBoundingClientRect();
-    terminalBeamAnimation?.cancel();
-    if (terminalBeamPosition && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      // Kitty-like ribbon: head is instant; the old position trails behind it.
-      const old = terminalBeamPosition;
-      const left = Math.min(old.x, position.x);
-      const top = Math.min(old.y, position.y);
-      const height = position.height;
-      const ox = old.x - left, oy = old.y - top;
-      const nx = position.x - left, ny = position.y - top;
-      Object.assign(terminalTrail.style, {
-        left: `${left}px`, top: `${top}px`,
-        width: `${Math.abs(old.x - position.x) + 3}px`,
-        height: `${Math.abs(old.y - position.y) + height}px`,
-        clipPath: `polygon(${ox}px ${oy}px, ${ox + 2}px ${oy + height}px, ${nx + 2}px ${ny + height}px, ${nx}px ${ny}px)`
-      });
-      terminalBeamAnimation = terminalTrail.animate([
-        { opacity: .55 }, { opacity: 0 }
-      ], { duration: 180, easing: 'ease-out' });
-    }
-    terminalBeamPosition = { x: position.x, y: position.y };
-  } else {
-    terminalBeamAnimation?.cancel();
-    terminalBeamPosition = null;
   }
 }
+
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && terminalScreen.classList.contains('active')) renderCmdBody(true);
+  if (!document.hidden && isTerminalActive) {
+    renderCmdBody(true);
+    wakeKittyCursor(true);
+  }
 });
+
 function renderCmdBody(immediate = false) {
-  if (!terminalScreen.classList.contains('active') || document.hidden) return;
-  // Typing can tick every 7ms; cap expensive HTML/scroll work to 30fps.
-  const wait = 33 - (performance.now() - lastTerminalRender);
-  if (!immediate && wait > 0) {
-    if (terminalRenderTimer === null) {
-      terminalRenderTimer = setTimeout(() => {
-        terminalRenderTimer = null;
+  if (!isTerminalActive || document.hidden) return;
+  if (!immediate) {
+    if (terminalRenderRaf === null) {
+      terminalRenderRaf = requestAnimationFrame(() => {
+        terminalRenderRaf = null;
         renderCmdBody(true);
-      }, wait);
+      });
     }
     return;
   }
-  clearTimeout(terminalRenderTimer);
-  terminalRenderTimer = null;
-  lastTerminalRender = performance.now();
+  if (terminalRenderRaf !== null) {
+    cancelAnimationFrame(terminalRenderRaf);
+    terminalRenderRaf = null;
+  }
   const tab = activeCmdTab();
-  const cmdBody = document.querySelector('.cmd-body');
-  if (cmdBody) {
-    cmdBody.classList.toggle('boot-active', Boolean(tab && tab.boot));
+  // Batch ALL DOM writes first before any layout measurement (eliminates forced reflow thrashing!)
+  if (kittyBodyEl) {
+    kittyBodyEl.classList.toggle('boot-active', Boolean(tab && tab.boot));
   }
   renderTerminalLines(tab);
   cmdLog.classList.toggle('typing', Boolean(tab.typing));
   cmdForm.classList.toggle('hidden', !tab.interactive);
   enterButton.classList.toggle('hidden', !tab.boot);
-  cmdInput.value = tab.input || '';
-
-  const promptUser = document.getElementById('cmd-prompt-user');
-  if (promptUser) {
-    promptUser.textContent = getPromptText(tab);
+  if (cmdInput.value !== (tab.input || '')) {
+    cmdInput.value = tab.input || '';
+  }
+  if (cmdPromptUserEl) {
+    const nextPrompt = getPromptText(tab);
+    if (nextPrompt !== lastRenderedPromptStr) {
+      lastRenderedPromptStr = nextPrompt;
+      cmdPromptUserEl.textContent = nextPrompt;
+    }
+  }
+  if (cmdInput) {
+    const wantPlaceholder = 'Nhập lệnh (vd: help)...';
+    if (cmdInput.placeholder !== wantPlaceholder) {
+      cmdInput.placeholder = wantPlaceholder;
+    }
+  }
+  // Single layout read + cursor paint AFTER all DOM writes complete
+  if (!terminalMotionPreference.matches) {
+    if (kittyState.rafId !== null) {
+      cancelAnimationFrame(kittyState.rafId);
+      kittyState.rafId = null;
+    }
+    stepKittyFrame(performance.now());
   }
   if (!tab.boot) {
     scrollTerminalToBottom();
@@ -412,26 +1112,12 @@ function renderCmd() {
   renderCmdBody(true);
 }
 
-const terminalMotionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
-const terminalAnimations = new WeakMap();
-function animateTerminalElement(element, frames, duration = 180) {
-  if (!element) return;
-  terminalAnimations.get(element)?.cancel();
-  if (terminalMotionPreference.matches || document.hidden || !element.animate) return;
-  const animation = element.animate(frames, {
-    // end-4/dots-hyprland: emphasizedDecel (browser approximation).
-    duration, easing: 'cubic-bezier(.05,.7,.1,1)'
-  });
-  terminalAnimations.set(element, animation);
-}
-
 function switchCmdTab(tabId, reason = 'swap') {
   if (isClosingTab || !cmdTabsState.some((tab) => tab.id === tabId)) return;
   if (activeTabId === tabId && reason === 'swap') return;
   const previousIndex = cmdTabsState.findIndex((tab) => tab.id === activeTabId);
   activeTabId = tabId;
   if (reason === 'open') renderCmdTabs();
-  // Keep existing tab nodes on switches: no rebuilding SVGs or losing focus.
   cmdTabs.querySelectorAll('.cmd-tab').forEach((button) => {
     const selected = button.dataset.tabId === tabId;
     button.classList.toggle('active-tab', selected);
@@ -439,16 +1125,32 @@ function switchCmdTab(tabId, reason = 'swap') {
   });
   renderCmdBody(true);
 
+  // Hyprland end-4 workspaces slide (menu_decel: 0.1, 1, 0, 1)
   const direction = cmdTabsState.findIndex((tab) => tab.id === tabId) >= previousIndex ? 1 : -1;
-  animateTerminalElement(cmdLog, [
-    { opacity: 0, transform: reason === 'open' ? 'scale(.8)' : `translateX(${direction * 24}px)` },
-    { opacity: 1, transform: 'translateX(0) scale(1)' }
-  ], reason === 'open' ? 300 : 240);
+  const targetAnimEl = reason === 'open' && kittyBodyEl ? kittyBodyEl : cmdLog;
+  animateTerminalElement(
+    targetAnimEl,
+    reason === 'open'
+      ? [
+          { opacity: 0.22, transform: 'translate3d(46px, 0, 0) scale3d(0.962, 0.962, 1)' },
+          { opacity: 1, transform: 'translate3d(0, 0, 0) scale3d(1, 1, 1)' },
+        ]
+      : [
+          { opacity: 0, transform: `translate3d(${direction * 34}px, 0, 0)` },
+          { opacity: 1, transform: 'translate3d(0, 0, 0)' },
+        ],
+    reason === 'open' ? 380 : 280,
+    reason === 'open' ? HYPR_EASINGS.md3Decel : HYPR_EASINGS.menuDecel
+  );
+  if (reason === 'open') {
+    pulseHudElement('.hud-sync');
+  }
 
   const tab = activeCmdTab();
   if (tab.interactive && cmdInput) {
     cmdInput.focus();
   }
+  wakeKittyCursor();
 }
 
 function finishBootTyping() {
@@ -462,7 +1164,7 @@ function finishBootTyping() {
     bootTab.typing = false;
   }
   if (activeTabId === 'boot') {
-    renderCmdBody();
+    renderCmdBody(true);
   }
 }
 
@@ -471,7 +1173,7 @@ function setupTerminalSkip() {
   if (terminalSkipBound || !terminalScreen) return;
   terminalSkipBound = true;
   terminalScreen.addEventListener('click', (e) => {
-    if (e.target.closest('#enter-console-btn') || e.target.closest('#cmd-new-tab') || e.target.closest('.cmd-tab')) return;
+    if (e.target.closest('#enter-console-btn') || e.target.closest('#cmd-new-tab') || e.target.closest('.cmd-tab') || e.target.closest('.cmd-ctrl-btn')) return;
     const currentTab = activeCmdTab();
     if (currentTab.id === 'boot' && currentTab.typing) {
       finishBootTyping();
@@ -481,59 +1183,178 @@ function setupTerminalSkip() {
   });
 }
 
+function pulseHudElement(selector) {
+  const el = document.querySelector(selector);
+  if (!el) return;
+  animateTerminalElement(
+    el,
+    [
+      { transform: 'scale3d(1, 1, 1)', filter: 'brightness(1)' },
+      { transform: 'scale3d(1.08, 1.08, 1)', filter: 'brightness(1.5)' },
+      { transform: 'scale3d(1, 1, 1)', filter: 'brightness(1)' },
+    ],
+    380,
+    HYPR_EASINGS.expressiveFast
+  );
+}
+
+function buildKittyBootTimeline(fullText, promptStr) {
+  const ops = [];
+  // Stage 0: Shell prompt auto-typing `./shittim-auth.shc --kivotos`
+  const bootCmd = './shittim-auth.shc --kivotos';
+  let typedCmd = `${promptStr} `;
+  ops.push({ type: 'set', log: typedCmd, delay: 240 });
+  for (let i = 0; i < bootCmd.length; i += 1) {
+    typedCmd += bootCmd[i];
+    const ch = bootCmd[i];
+    const delay = ch === ' ' ? 60 : (ch === '-' ? 40 : 34);
+    ops.push({ type: 'set', log: typedCmd, delay });
+  }
+  ops.push({ type: 'set', log: typedCmd, delay: 190 });
+  ops.push({ type: 'clear', log: '', delay: 110 });
+
+  // Stages 1-3: Pure JetBrains Mono ASCII spinner [  /   ] (0px vertical shift, no fake suffix text!)
+  const asciiSpinFrames = ['/', '-', '\\', '|'];
+  let statusIdx = 0;
+  let committedLog = '';
+  const lines = fullText.split('\n');
+
+  lines.forEach((line, lineIdx) => {
+    const isLast = lineIdx === lines.length - 1;
+    const statusMatch = line.match(/^(\[\s*(?:PASS|SYNC|LIVE|OK)\s*\])(.*)$/i);
+
+    if (statusMatch) {
+      const [, badgeOnly, restOfLine] = statusMatch;
+      const currentStatusIdx = statusIdx;
+      statusIdx += 1;
+
+      // Spin ONLY inside the 8-char [  /   ] bracket at col 0..8 -> zero horizontal jump & zero mobile wrap!
+      asciiSpinFrames.forEach((glyph) => {
+        ops.push({
+          type: 'set',
+          log: `${committedLog}[  ${glyph}   ]`,
+          delay: 62,
+        });
+      });
+
+      const resolvedBadge = `${committedLog}${badgeOnly}`;
+      const hudSelector = currentStatusIdx === 1 ? '.hud-enc-badge' : (currentStatusIdx === 2 ? '.hud-sync' : '');
+      ops.push({
+        type: 'set',
+        log: resolvedBadge,
+        delay: 75,
+        hudPulse: hudSelector,
+      });
+      committedLog = resolvedBadge;
+
+      for (let i = 0; i < restOfLine.length; i += 1) {
+        committedLog += restOfLine[i];
+        const isLineEnd = i === restOfLine.length - 1;
+        ops.push({ type: 'set', log: committedLog, delay: isLineEnd ? 85 : 22 });
+      }
+    } else if (/^-{10,}$/.test(line)) {
+      for (let i = 0; i < line.length; i += 1) {
+        committedLog += line[i];
+        const isLineEnd = i === line.length - 1;
+        ops.push({ type: 'set', log: committedLog, delay: isLineEnd ? 75 : 13 });
+      }
+    } else if (line.startsWith('> AUTH: ')) {
+      for (let i = 0; i < line.length; i += 1) {
+        committedLog += line[i];
+        const isLineEnd = i === line.length - 1;
+        ops.push({ type: 'set', log: committedLog, delay: isLineEnd ? 90 : (line[i] === ' ' ? 28 : 24) });
+      }
+    } else {
+      for (let i = 0; i < line.length; i += 1) {
+        committedLog += line[i];
+        const isLineEnd = i === line.length - 1;
+        ops.push({ type: 'set', log: committedLog, delay: isLineEnd ? 85 : 20 });
+      }
+    }
+
+    if (!isLast) {
+      // Hold 225ms on empty new line so cursor head glides smoothly (185ms) down-left to col 0 BEFORE typing!
+      committedLog += '\n';
+      ops.push({ type: 'set', log: committedLog, delay: 225 });
+    }
+  });
+
+  return ops;
+}
+
 function typeIntro() {
   const tab = cmdTabsState.find((t) => t.id === 'boot');
   if (!tab) return;
 
   finishBootTyping();
-  tab.log = '';
-  tab.typing = true;
-
-  let charIndex = 0;
-  const fullText = introFullText;
-
   setupTerminalSkip();
 
-  function typeNext() {
-    if (charIndex >= fullText.length) {
+  if (terminalMotionPreference.matches) {
+    tab.log = introFullText;
+    tab.typing = false;
+    renderCmdBody(true);
+    return;
+  }
+
+  const promptStr = getPromptText(tab);
+  tab.log = `${promptStr} `;
+  tab.typing = true;
+  renderCmdBody(true);
+
+  const ops = buildKittyBootTimeline(introFullText, promptStr);
+  let opIndex = 0;
+
+  function runNextOp() {
+    if (!tab.typing || opIndex >= ops.length) {
+      tab.log = introFullText;
       tab.typing = false;
       if (activeTabId === 'boot') {
-        renderCmdBody();
+        renderCmdBody(true);
         scrollTerminalToBottom();
+        animateTerminalElement(
+          enterButton,
+          [
+            { transform: 'translate3d(0, 2px, 0) scale3d(0.985, 0.985, 1)' },
+            { transform: 'translate3d(0, -1px, 0) scale3d(1.012, 1.012, 1)' },
+            { transform: 'translate3d(0, 0, 0) scale3d(1, 1, 1)' },
+          ],
+          420,
+          HYPR_EASINGS.expressiveSlow
+        );
       }
       return;
     }
 
-    const char = fullText[charIndex];
-    let step = 1;
-    let delay = 48;
-
-    if (char === '-' && fullText.slice(charIndex, charIndex + 8) === '--------') {
-      step = 1;
-      delay = 48;
-    } else if (char === '\n') {
-      step = 1;
-      delay = 100;
-    } else if (char === '[' && fullText.slice(charIndex, charIndex + 8) === '[ PASS ]') {
-      step = 1;
-      delay = 48;
-    } else if (char === '[' && (fullText.slice(charIndex, charIndex + 8) === '[ SYNC ]' || fullText.slice(charIndex, charIndex + 8) === '[ LIVE ]')) {
-      step = 1;
-      delay = 48;
-    }
-
-    tab.log += fullText.slice(charIndex, charIndex + step);
-    charIndex += step;
+    const op = ops[opIndex];
+    opIndex += 1;
+    tab.log = op.log;
 
     if (activeTabId === 'boot') {
-      renderCmdBody();
+      if (op.type === 'clear') {
+        renderCmdBody(true);
+        animateTerminalElement(
+          cmdLog,
+          [
+            { opacity: 0.3, transform: 'translate3d(0, 6px, 0)' },
+            { opacity: 1, transform: 'translate3d(0, 0, 0)' },
+          ],
+          240,
+          HYPR_EASINGS.md3Decel
+        );
+      } else {
+        renderCmdBody(true);
+      }
+      if (op.hudPulse) {
+        pulseHudElement(op.hudPulse);
+      }
       scrollTerminalToBottom();
     }
 
-    introTimer = setTimeout(typeNext, delay);
+    introTimer = setTimeout(runNextOp, op.delay);
   }
 
-  typeNext();
+  // Let Hyprland windowsIn popin settle briefly so user sees the resting Kitty prompt first
+  introTimer = setTimeout(runNextOp, 220);
 }
 renderCmd();
 typeIntro();
@@ -541,13 +1362,26 @@ typeIntro();
 function showScreen(screen) {
   [terminalScreen, profileScreen].forEach((item) => item.classList.remove('active'));
   screen.classList.add('active');
-  document.body.classList.toggle('terminal-active', screen === terminalScreen);
-  if (screen === profileScreen && typeof syncPanelPlacement === 'function') {
-    syncPanelPlacement();
+  isTerminalActive = screen === terminalScreen;
+  isProfileActive = screen === profileScreen;
+  document.body.classList.toggle('terminal-active', isTerminalActive);
+  if (isProfileActive) {
+    if (typeof syncPanelPlacement === 'function') syncPanelPlacement();
+    requestAnimationFrame(() => {
+      if (isProfileActive && typeof startProfileBackgroundLoops === 'function') {
+        startProfileBackgroundLoops();
+      }
+    });
+  } else if (typeof stopProfileBackgroundLoops === 'function') {
+    stopProfileBackgroundLoops();
+  }
+  if (isTerminalActive) {
+    kittyState.warpingOut = false;
+    wakeKittyCursor(true);
   }
 }
 
-function typeTextForTab(tab, text, speed = 48, onDone = () => {}) {
+function typeTextForTab(tab, text, _speed = 14, onDone = () => {}) {
   let index = 0;
   tab.typing = true;
   const prefix = tab.log;
@@ -561,7 +1395,7 @@ function typeTextForTab(tab, text, speed = 48, onDone = () => {}) {
     tab.log = prefix + text;
     tab.typing = false;
     if (tab.id === activeTabId) {
-      renderCmdBody();
+      renderCmdBody(true);
       scrollTerminalToBottom();
     }
     onDone();
@@ -569,30 +1403,27 @@ function typeTextForTab(tab, text, speed = 48, onDone = () => {}) {
 
   tab.skipTyping = finishTyping;
 
-  function step() {
-    if (!cmdTabsState.includes(tab)) return;
-    if (!tab.typing) return;
+  if (terminalMotionPreference.matches) {
+    finishTyping();
+    return;
+  }
 
+  function step() {
+    if (!cmdTabsState.includes(tab) || !tab.typing) return;
     if (index >= text.length) {
       finishTyping();
       return;
     }
 
     const char = text[index];
-    let chunkSize = 1;
-    let delay = speed;
-    if (char === '\n') {
-      delay = 100;
-    } else if (text.slice(index, index + 3) === '>> ') {
-      chunkSize = 1;
-      delay = speed;
-    }
+    const chunkSize = 1;
+    const delay = char === '\n' ? 85 : 22;
 
     tab.log = prefix + text.slice(0, index + chunkSize);
     index += chunkSize;
 
     if (tab.id === activeTabId) {
-      renderCmdBody();
+      renderCmdBody(true);
       scrollTerminalToBottom();
     }
 
@@ -602,10 +1433,87 @@ function typeTextForTab(tab, text, speed = 48, onDone = () => {}) {
   step();
 }
 
-enterButton.addEventListener('click', enterConsole);
+enterButton.addEventListener('click', () => enterConsole('workspace'));
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Enter' && terminalScreen.classList.contains('active') && document.activeElement !== cmdInput) enterConsole();
+  if (!isTerminalActive || document.activeElement === cmdInput) return;
+  if (event.key === 'Enter') {
+    enterConsole('workspace');
+  }
 });
+
+function visualCols(str) {
+  let cols = 0;
+  for (const ch of str) {
+    const cp = ch.codePointAt(0);
+    if (cp >= 0x1F000 || (cp >= 0x2600 && cp <= 0x27BF && cp !== 0x2605)) {
+      cols += 2;
+    } else if (cp === 0xFE0F) {
+      cols += 0;
+    } else {
+      cols += 1;
+    }
+  }
+  return cols;
+}
+
+function wrapLineToVisualCols(prefix, text, maxCols, contIndent) {
+  const full = `${prefix}${text}`;
+  if (visualCols(full) <= maxCols) return [full];
+  const words = text.split(/\s+/).filter(Boolean);
+  const out = [];
+  let current = prefix;
+  for (let i = 0; i < words.length; i += 1) {
+    const w = words[i];
+    const sep = current === prefix || current === contIndent ? '' : ' ';
+    if (visualCols(current + sep + w) <= maxCols) {
+      current += sep + w;
+    } else {
+      if (current.trim().length > 0) out.push(current);
+      current = contIndent + w;
+    }
+  }
+  if (current.trim().length > 0) out.push(current);
+  return out;
+}
+
+function renderSchaleCard({ title, shortTitle, rows }) {
+  const isCompact = typeof window !== 'undefined' && window.innerWidth <= 560;
+  const targetW = isCompact ? 37 : 52;
+  const innerMax = isCompact ? 36 : 50;
+  const hdr = isCompact ? (shortTitle || title) : title;
+  const topPrefix = isCompact ? `┌─ [${hdr}] ` : `┌── [${hdr}] `;
+  const dashCount = Math.max(1, targetW - visualCols(topPrefix) - 1);
+  const lines = [`${topPrefix}${'─'.repeat(dashCount)}┐`];
+
+  rows.forEach((row) => {
+    if (Array.isArray(row)) {
+      const [label, val] = row;
+      if (isCompact) {
+        const prefix = `  ${label}: `;
+        lines.push(...wrapLineToVisualCols(prefix, val, innerMax, '    '));
+      } else {
+        const padNeed = Math.max(0, 11 - visualCols(label));
+        const prefix = `  ${label}${' '.repeat(padNeed)} : `;
+        const indent = ' '.repeat(visualCols(prefix));
+        lines.push(...wrapLineToVisualCols(prefix, val, innerMax, indent));
+      }
+    } else {
+      lines.push(...wrapLineToVisualCols('  ', String(row), innerMax, '    '));
+    }
+  });
+
+  lines.push(`└${'─'.repeat(targetW - 2)}┘`);
+  return lines.join('\n');
+}
+
+function cardFile(spec) {
+  return {
+    type: 'file',
+    get content() {
+      return renderSchaleCard(spec);
+    },
+  };
+}
 
 const vfs = {
   '/schale/sensei': {
@@ -615,22 +1523,17 @@ const vfs = {
       'documents': { type: 'dir_ref', target: '/schale/sensei/documents' },
       'student_records': { type: 'dir_ref', target: '/schale/sensei/student_records' },
       'pyroxene_vault': { type: 'dir_ref', target: '/schale/sensei/pyroxene_vault' },
-      'profile.exe': {
+      'shittim-auth.shc': {
         type: 'exec',
-        desc: 'Sensei Central Office executable binary'
+        desc: 'Shittim Chest Biometric Auth & Core Daemon (.shc)'
       },
-      'README.txt': {
-        type: 'file',
-        content: [
-          '=== SCHALE TERMINAL (v2.4.0) ===',
-          'Sensei Autonomous Kivotos OS',
-          '',
-          '- "ls"        : List directories',
-          '- "cd <dir>"  : Enter folder',
-          '- "cat <file>": Read dossier',
-          '- "./profile.exe": Sensei Office',
-          '- "help"      : Kivotos directives',
-        ].join('\n')
+      'sanctum-vm.shc': {
+        type: 'exec',
+        desc: 'Sanctum-VM 4.8 Hypervisor & Halo vCPU Monitor (.shc)'
+      },
+      'profile.shc': {
+        type: 'exec',
+        desc: 'Sensei Central Office Shittim Chest binary (.shc)'
       }
     }
   },
@@ -638,162 +1541,244 @@ const vfs = {
     type: 'dir',
     parent: '/schale/sensei',
     items: {
-      'shiroko.txt': {
-        type: 'file',
-        content: [
-          '┌── [DOSSIER: SUNAOKAMI SHIROKO] ────┐',
-          '  Academy : Abydos High School',
-          '  Club    : Foreclosure Task Force',
-          '  Halo    : Azure hexagonal cross',
-          '  Weapon  : AR [WHITE FANG 465]',
-          '  Quote   : "Nn... Sensei. Today\'s',
-          '             cycling route is ready.',
-          '             Let\'s go together."',
-          '└────────────────────────────────────┘'
-        ].join('\n')
-      },
-      'hoshino.txt': {
-        type: 'file',
-        content: [
-          '┌── [DOSSIER: TAKANASHI HOSHINO] ────┐',
-          '  Academy : Abydos High School',
-          '  Club    : Abydos Vice President',
-          '  Halo    : Eye of Horus golden halo',
-          '  Weapon  : SG [Eye of Horus]',
-          '  Quote   : "Uhee~ Sensei, it\'s warm',
-          '             today... Old Hoshino',
-          '             wants to nap with you."',
-          '└────────────────────────────────────┘'
-        ].join('\n')
-      },
-      'hina.txt': {
-        type: 'file',
-        content: [
-          '┌── [DOSSIER: SORASAKI HINA] ────────┐',
-          '  Academy : Gehenna Academy',
-          '  Club    : Prefect Team Head',
-          '  Halo    : Obsidian gothic halo',
-          '  Weapon  : MG [The End: Destroyer]',
-          '  Quote   : "Sensei... whenever you',
-          '             are here, the burden',
-          '             feels lighter. Stay."',
-          '└────────────────────────────────────┘'
-        ].join('\n')
-      },
-      'yuuka.txt': {
-        type: 'file',
-        content: [
-          '┌── [DOSSIER: HAYASE YUUKA] ─────────┐',
-          '  Academy : Millennium Science',
-          '  Club    : Seminar Treasurer',
-          '  Halo    : Digital calculation ring',
-          '  Weapon  : Dual SMG [Logic&Reason]',
-          '  Quote   : "Sensei!! Did you spend',
-          '             pyroxenes recklessly?!',
-          '             Let\'s balance ledger!"',
-          '└────────────────────────────────────┘'
-        ].join('\n')
-      },
-      'arisu.txt': {
-        type: 'file',
-        content: [
-          '┌── [DOSSIER: TENDOU ARISU] ─────────┐',
-          '  Academy : Millennium Science',
-          '  Club    : Game Dev Dept (Hero)',
-          '  Halo    : 8-bit luminous crown',
-          '  Weapon  : Railgun [Sword of Light]',
-          '  Quote   : "Pan-paka-pan! Sensei has',
-          '             joined party! Arisu will',
-          '             protect Hero Sensei!"',
-          '└────────────────────────────────────┘'
-        ].join('\n')
-      },
-      'mika.txt': {
-        type: 'file',
-        content: [
-          '┌── [DOSSIER: MISONO MIKA] ──────────┐',
-          '  Academy : Trinity General School',
-          '  Club    : Tea Party (Patrician)',
-          '  Halo    : Angelic stellar crown',
-          '  Weapon  : SMG [Quirky & Stella]',
-          '  Quote   : "Waho~ Sensei! Did you',
-          '             come see your Princess?',
-          '             Let\'s eat roll cake~"',
-          '└────────────────────────────────────┘'
-        ].join('\n')
-      },
-      'plana.txt': {
-        type: 'file',
-        content: [
-          '┌── [DOSSIER: PLANA (SUB-OP)] ───────┐',
-          '  Subsystem: Shittim Chest Auxiliary',
-          '  Protocol : Perez-Uzzah Decrypt',
-          '  Halo     : Deep lavender halo',
-          '  Quote    : "Sensei... Plana watches',
-          '             over you. May your',
-          '             pulls shine purple 💜."',
-          '└────────────────────────────────────┘'
-        ].join('\n')
-      },
-      'arona.txt': {
-        type: 'file',
-        content: [
-          '┌── [DOSSIER: ARONA (MAIN-OP)] ──────┐',
-          '  Subsystem: Shittim Chest Primary',
-          '  Protocol : Sanctum Tower Key',
-          '  Halo     : Sky-blue luminous halo',
-          '  Quote    : "Sensei! Welcome back!',
-          '             Next 10-pull will be',
-          '             purple! (Probably!) 🍓"',
-          '└────────────────────────────────────┘'
-        ].join('\n')
-      },
-      'kotori.txt': {
-        type: 'file',
-        content: [
-          '┌── [DOSSIER: TOYOMI KOTORI] ────────┐',
-          '  Academy : Millennium Science',
-          '  Club    : Veritas Hacker Group',
-          '  Halo    : Electronic gear halo',
-          '  Weapon  : AR [Info Delivery]',
-          '  Quote   : "Sensei! Did you know?!',
-          '             In computer architecture,',
-          '             cache coherence and',
-          '             socket threads...',
-          '             (explains for 3 hours)"',
-          '└────────────────────────────────────┘'
-        ].join('\n')
-      }
+      'arona.txt': cardFile({
+        title: 'HỒ SƠ: A.R.O.N.A // MAIN-OS',
+        shortTitle: 'A.R.O.N.A // OS',
+        rows: [
+          ['Trực thuộc', 'Hòm Shittim (Lõi Điều Hành)'],
+          ['Giao thức', 'Khóa Tháp Sanctum Tầng Cao'],
+          ['Halo', 'Vòng sáng xanh thiên thanh 🍓'],
+          ['Vai trò', 'Điều phối hệ thống & Tuyển dụng'],
+          ['Ghi chú', 'Mê sữa dâu và hay vẽ Sensei nguệch ngoạc lên màn hình.'],
+          ['Lời nhắn', '"Sensei ơi! Lần 10-roll tới chắc chắn ra phong bì tím đó!"'],
+        ],
+      }),
+      'plana.txt': cardFile({
+        title: 'HỒ SƠ: P.L.A.N.A // AUX-OS',
+        shortTitle: 'P.L.A.N.A // OS',
+        rows: [
+          ['Trực thuộc', 'Hòm Shittim (Lõi Phụ Trợ)'],
+          ['Giao thức', 'Giải mã Perez-Uzzah Tối Mật'],
+          ['Halo', 'Vòng sáng tím hoa cà trầm tĩnh 💜'],
+          ['Vai trò', 'Tường lửa lượng tử & Hộ vệ sinh trắc'],
+          ['Ghi chú', 'Trầm tĩnh, luôn lặng lẽ che chở Sensei khỏi mọi hiểm nguy.'],
+          ['Lời nhắn', '"Nhịp tim Sensei ổn định. Plana sẽ luôn canh gác cho ngài."'],
+        ],
+      }),
+      'shiroko.txt': cardFile({
+        title: 'HỒ SƠ: SUNAOKAMI SHIROKO',
+        shortTitle: 'SUNAOKAMI SHIROKO',
+        rows: [
+          ['Học viện', 'Trung học Abydos (Năm 2)'],
+          ['Câu lạc bộ', 'Ủy Ban Đối Phó Nợ (Đội trưởng)'],
+          ['Halo', 'Thập tự lục giác xanh băng giá'],
+          ['Vũ khí', 'AR [WHITE FANG 465] + Drone'],
+          ['Sở thích', 'Đạp xe xuyên sa mạc, khảo sát ngân hàng'],
+          ['Lời nhắn', '"Nn... Sensei. Cung đường đạp xe hôm nay em đã chuẩn bị xong."'],
+        ],
+      }),
+      'hoshino.txt': cardFile({
+        title: 'HỒ SƠ: TAKANASHI HOSHINO',
+        shortTitle: 'TAKANASHI HOSHINO',
+        rows: [
+          ['Học viện', 'Trung học Abydos (Năm 3)'],
+          ['Câu lạc bộ', 'Hội Phó Hội Học Sinh Abydos'],
+          ['Halo', 'Con mắt Horus rực ánh hoàng kim'],
+          ['Vũ khí', 'SG [Eye of Horus] & Khiên Chiến Thuật'],
+          ['Đánh giá', 'Chiến lực Huyền Thoại ẩn dưới dáng vẻ "ông chú" mê ngủ trưa.'],
+          ['Lời nhắn', '"Uhee~ Trời ấm thế này mà làm việc thì phí lắm, ngủ trưa đi~"'],
+        ],
+      }),
+      'hina.txt': cardFile({
+        title: 'HỒ SƠ: SORASAKI HINA',
+        shortTitle: 'SORASAKI HINA',
+        rows: [
+          ['Học viện', 'Học viện Gehenna (Năm 3)'],
+          ['Câu lạc bộ', 'Trưởng Ban Kỷ Luật (Prefect Team)'],
+          ['Halo', 'Vương miện hắc diện thạch uy nghiêm'],
+          ['Vũ khí', 'MG [The End: Destroyer]'],
+          ['Đánh giá', 'Trụ cột giữ trật tự Gehenna, chỉ thư giãn khi ở cạnh Sensei.'],
+          ['Lời nhắn', '"Sensei... Khi có ngài ở bên, mọi ồn ào ngoài kia đều dịu êm."'],
+        ],
+      }),
+      'aru.txt': cardFile({
+        title: 'HỒ SƠ: RIKUHACHIMA ARU',
+        shortTitle: 'RIKUHACHIMA ARU',
+        rows: [
+          ['Học viện', 'Học viện Gehenna (Năm 2)'],
+          ['Câu lạc bộ', 'Problem Solver 68 (Giám đốc)'],
+          ['Halo', 'Hồng ngọc sắc sảo ánh đỏ rượu'],
+          ['Vũ khí', 'SR [Wine-Red Admire]'],
+          ['Đánh giá', 'Tự xưng trùm thế giới ngầm lạnh lùng nhưng hậu đậu, tốt bụng.'],
+          ['Lời nhắn', '"Fufufu~ Thuê PS68 là sáng suốt đó Sensei! Khoan, thiếu tiền?!"'],
+        ],
+      }),
+      'yuuka.txt': cardFile({
+        title: 'HỒ SƠ: HAYASE YUUKA',
+        shortTitle: 'HAYASE YUUKA',
+        rows: [
+          ['Học viện', 'Khoa học Millennium (Năm 2)'],
+          ['Câu lạc bộ', 'Thủ Quỹ Hội Học Sinh Seminar'],
+          ['Halo', 'Vòng ma trận toán học xanh lam'],
+          ['Vũ khí', 'Dual SMG [Logic & Reason]'],
+          ['Đánh giá', 'Bộ não tính toán siêu việt ("100kg"), khắc tinh hóa đơn đồ chơi.'],
+          ['Lời nhắn', '"SENSEI!! Khoản chi 12,000 Yen mua robot lúc 2h sáng là sao?!"'],
+        ],
+      }),
+      'rio.txt': cardFile({
+        title: 'HỒ SƠ: TSUKATSUKI RIO',
+        shortTitle: 'TSUKATSUKI RIO',
+        rows: [
+          ['Học viện', 'Khoa học Millennium (Năm 3)'],
+          ['Câu lạc bộ', 'Chủ Tịch Hội Học Sinh Seminar'],
+          ['Halo', 'Vòng đồng tâm đỏ thẫm tối giản'],
+          ['Thiết bị', 'Mạng Avant-Garde & Pháo đài Eridu'],
+          ['Đánh giá', 'Lý trí tuyệt đối, luôn trăn trở bảo vệ tương lai Kivotos.'],
+          ['Lời nhắn', '"Sensei... Phép tính của tôi từng sai vì thiếu biến số là ngài."'],
+        ],
+      }),
+      'kotori.txt': cardFile({
+        title: 'HỒ SƠ: TOYOMI KOTORI',
+        shortTitle: 'TOYOMI KOTORI',
+        rows: [
+          ['Học viện', 'Khoa học Millennium (Năm 1)'],
+          ['Câu lạc bộ', 'Nhóm Hacker Mũ Trắng Veritas'],
+          ['Halo', 'Bánh răng điện tử phát sáng'],
+          ['Vũ khí', 'MG [Info Delivery]'],
+          ['Đánh giá', 'Bách khoa toàn thư di động vận hành cụm máy chủ kotori.click.'],
+          ['Lời nhắn', '"Sensei biết không?! Về kiến trúc Sanctum-VM ấy, để em kể từ đầu!"'],
+        ],
+      }),
+      'arisu.txt': cardFile({
+        title: 'HỒ SƠ: TENDOU ARISU',
+        shortTitle: 'TENDOU ARISU',
+        rows: [
+          ['Học viện', 'Khoa học Millennium (AL-1S)'],
+          ['Câu lạc bộ', 'CLB Phát Triển Game (Dũng Sĩ)'],
+          ['Halo', 'Khung cửa sổ 8-bit vuông vức'],
+          ['Vũ khí', 'Railgun [Sword of Light: Supernova]'],
+          ['Đánh giá', 'Công chúa di tích cổ đã chọn con đường Dũng Sĩ nhờ Sensei.'],
+          ['Lời nhắn', '"Pan-paka-pan! Arisu đã lên cấp! Cùng phá đảo game nhé Sensei!"'],
+        ],
+      }),
+      'toki.txt': cardFile({
+        title: 'HỒ SƠ: ASUMA TOKI',
+        shortTitle: 'ASUMA TOKI',
+        rows: [
+          ['Học viện', 'Khoa học Millennium (Năm 2)'],
+          ['Câu lạc bộ', 'Đặc Vụ Mật C&C (Mã danh 04)'],
+          ['Halo', 'Vòng cơ khí ánh lam sắc lạnh'],
+          ['Vũ khí', 'AR [Secret Time] // Giáp Abi-Eshuh'],
+          ['Đánh giá', 'Hầu gái chiến đấu xuất sắc nhất C&C, thích được xoa đầu khen.'],
+          ['Lời nhắn', '"Pyon-pyon. Nhiệm vụ hoàn tất rồi ạ. Sensei mau khen Toki đi."'],
+        ],
+      }),
+      'mika.txt': cardFile({
+        title: 'HỒ SƠ: MISONO MIKA',
+        shortTitle: 'MISONO MIKA',
+        rows: [
+          ['Học viện', 'Học viện Tổng hợp Trinity (Năm 3)'],
+          ['Câu lạc bộ', 'Hội Trà Chiều Tea Party (Pater)'],
+          ['Halo', 'Tinh cầu thiên hà rực rỡ ánh sao'],
+          ['Vũ khí', 'SMG [Quirky & Stella]'],
+          ['Đánh giá', 'Sức mạnh phi thường đằng sau nụ cười nàng công chúa Trinity.'],
+          ['Lời nhắn', '"Waho~ Sensei đến thăm em kìa! Em có bánh cuộn dâu ngon lắm đó~"'],
+        ],
+      }),
+      'azusa.txt': cardFile({
+        title: 'HỒ SƠ: SHIRASU AZUSA',
+        shortTitle: 'SHIRASU AZUSA',
+        rows: [
+          ['Học viện', 'Học viện Tổng hợp Trinity (Năm 2)'],
+          ['Câu lạc bộ', 'CLB Học Bù (Make-Up Work Club)'],
+          ['Halo', 'Đôi cánh thiên thần băng tinh khiết'],
+          ['Vũ khí', 'AR [Et Omnia Vanitas]'],
+          ['Đánh giá', 'Chuyên gia tác chiến du kích, rất mê thú bông Momo Friends.'],
+          ['Lời nhắn', '"Dù thế gian là hư vô... khoảnh khắc bên Sensei vẫn là thật."'],
+        ],
+      }),
+      'kisaki.txt': cardFile({
+        title: 'HỒ SƠ: RYUUGE KISAKI',
+        shortTitle: 'RYUUGE KISAKI',
+        rows: [
+          ['Học viện', 'Cao cấp Shanhaijing (Năm 3)'],
+          ['Câu lạc bộ', 'Môn Chủ Huyền Long Môn'],
+          ['Halo', 'Long ấn ngọc bích phương Đông'],
+          ['Vũ khí', 'Ám khí Hộ Vệ & Quyền lực Thương hội'],
+          ['Đánh giá', 'Người nắm giữ trật tự Shanhaijing với khí chất uy nghiêm.'],
+          ['Lời nhắn', '"Thầy giáo đã ghé Huyền Long Môn, hãy dùng chén trà sen cùng ta."'],
+        ],
+      }),
+      'miyako.txt': cardFile({
+        title: 'HỒ SƠ: TSUKIYUKI MIYAKO',
+        shortTitle: 'TSUKIYUKI MIYAKO',
+        rows: [
+          ['Học viện', 'Học viện Đặc nhiệm SRT (Năm 1)'],
+          ['Câu lạc bộ', 'Trung Đội RABBIT (RABBIT 1)'],
+          ['Halo', 'Vòng radar chiến thuật xanh nhạt'],
+          ['Vũ khí', 'SMG [RABBIT-39 Type]'],
+          ['Đánh giá', 'Chỉ huy điềm tĩnh của đội đặc nhiệm công viên, rất quý thỏ trắng.'],
+          ['Lời nhắn', '"Em không phải thỏ đâu... nhưng thầy ở lại thêm chút thì em vui lắm."'],
+        ],
+      }),
     }
   },
   '/schale/sensei/documents': {
     type: 'dir',
     parent: '/schale/sensei',
     items: {
-      'schale_protocol.txt': {
-        type: 'file',
-        content: [
-          '┌── [SCHALE PROTOCOL #01] ───────────┐',
-          '  1. Extraterritorial authority',
-          '     granted by Student Council.',
-          '  2. Sensei may mobilize students',
-          '     across all Kivotos districts.',
-          '  3. Perez-Uzzah security keys',
-          '     must stay synced with Chest.',
-          '└────────────────────────────────────┘'
-        ].join('\n')
-      },
+      'schale_protocol.txt': cardFile({
+        title: 'SẮC LỆNH LIÊN BANG SCHALE #01',
+        shortTitle: 'SẮC LỆNH SCHALE #01',
+        rows: [
+          ['Điều 1', 'Sensei nắm quyền ngoại trị độc lập trên toàn bộ học khu Kivotos.'],
+          ['Điều 2', 'Được phép điều động học sinh liên trường khi có sự cố Sanctum.'],
+          ['Điều 3', 'Mọi phiên kết nối chạy trên máy ảo cô lập Sanctum-VM (Perez-Uzzah).'],
+          ['Điều 4', 'Hòm Shittim chỉ mở khóa bằng sinh trắc trực tiếp của Sensei.'],
+        ],
+      }),
+      'sanctum_vm_spec.txt': cardFile({
+        title: 'KIẾN TRÚC HỆ MÁY ẢO SANCTUM-VM v4.8',
+        shortTitle: 'SANCTUM-VM v4.8 SPEC',
+        rows: [
+          ['Hypervisor', 'Ark-Hypervisor (Lõi lượng tử cô lập)'],
+          ['vCPU', 'Dual-Halo Neural Core (Arona + Plana)'],
+          ['Compositor', 'Halo-Compositor // Schale Glass v2'],
+          ['Shell', 'Plana-TTY 2.4 (Mã hóa Perez-Uzzah)'],
+          ['vm-01', 'arona.shc [Điều phối Tháp Sanctum]'],
+          ['vm-02', 'plana.shc [Tường lửa sinh trắc]'],
+          ['vm-03', 'kotori.shc [Máy chủ kotori.click]'],
+          ['vm-04', 'shittim-auth.shc [Cục lưu trữ 1024 PB]'],
+        ],
+      }),
+      'kivotos_incident_log.txt': cardFile({
+        title: 'NHẬT KÝ TÁC CHIẾN KIVOTOS // HỒ SƠ MẬT',
+        shortTitle: 'NHẬT KÝ KIVOTOS',
+        rows: [
+          ['Chiến dịch 1', '[HOÀN TẤT] Giải cứu sa mạc Abydos'],
+          ['Chiến dịch 2', '[HOÀN TẤT] Khám phá di tích AL-1S'],
+          ['Chiến dịch 3', '[HOÀN TẤT] Bảo vệ Hiệp ước Eden'],
+          ['Chiến dịch 4', '[HOÀN TẤT] Tái chiếm Tháp Sanctum'],
+          ['Trực chiến', 'Giám sát tín hiệu bất thường khu D.U'],
+          ['Độ ổn định', 'Toàn cõi Kivotos đạt mức 99.4%'],
+        ],
+      }),
+      'seminar_budget_q4.txt': cardFile({
+        title: 'BÁO CÁO KIỂM TOÁN QUỸ SCHALE - H. YUUKA',
+        shortTitle: 'QUỸ SCHALE - YUUKA',
+        rows: [
+          ['Mục 1', 'Bảo trì Sanctum-VM & web -> HỢP LỆ'],
+          ['Mục 2', 'Sữa dâu cho Arona (48 thùng) -> DUYỆT'],
+          ['Mục 3', 'Bánh cuộn trà chiều Trinity -> DUYỆT'],
+          ['Mục 4', 'Robot Kaiten FX (35k Yen) -> CẢNH CÁO!'],
+          ['Lời phê', '"Sensei còn mua mô hình lén nữa là em tịch thu thẻ chi tiêu đó!"'],
+        ],
+      }),
       'todo.txt': {
         type: 'file',
-        content: [
-          '┌── [SENSEI SCHALE SCHEDULE] ────────┐',
-          '  [v] 1. Sync Arona & Plana core',
-          '  [v] 2. Deploy Kotori web server',
-          '  [ ] 3. Review Abydos water bills',
-          '  [ ] 4. Sign off Seminar budget',
-          '  [ ] 5. Tea time with Trinity',
-          '└────────────────────────────────────┘'
-        ].join('\n')
+        get content() {
+          return updateTodoTxtContent();
+        },
       }
     }
   },
@@ -801,107 +1786,419 @@ const vfs = {
     type: 'dir',
     parent: '/schale/sensei',
     items: {
-      'balance.txt': {
-        type: 'file',
-        content: [
-          '┌── [SCHALE PYROXENE VAULT] ─────────┐',
-          '  💎 Pyroxenes : 24,000 (1 Spark)',
-          '  🎫 10-Ticket : 2x',
-          '  🎫 1-Ticket  : 10x',
-          '  🪙 Credits   : 999,999,999 Yen',
-          '  📦 Eligma    : 1,500',
-          '  Status       : Guaranteed 3★ Ready',
-          '└────────────────────────────────────┘'
-        ].join('\n')
-      }
+      'balance.txt': cardFile({
+        title: 'KHO BÁU PYROXENE SCHALE // TÀI SẢN',
+        shortTitle: 'KHO BÁU PYROXENE',
+        rows: [
+          ['💎 Pyroxene', '24,000 viên (Đủ 1 Spark 200 Roll)'],
+          ['🎫 Vé 10x', '2 vé (Hạn dùng: Vĩnh viễn)'],
+          ['🎫 Vé Đơn', '15 vé tuyển dụng'],
+          ['🪙 Tín dụng', '999,999,999 Credits'],
+          ['📦 Eligma', '2,450 mảnh ghép học sinh'],
+          ['🔮 Keystone', '18 viên tím (Chế tạo nội thất)'],
+          ['Bảo hiểm', 'Đã khóa bảo toàn 3★ bởi Plana 💜'],
+        ],
+      }),
+      'gacha_history.txt': cardFile({
+        title: 'NHẬT KÝ TUYỂN DỤNG // ARONA LOG',
+        shortTitle: 'NHẬT KÝ GACHA',
+        rows: [
+          ['Lượt #180', '🟦🟦🟦🟦🟦🟦🟦🟦🟦🟨 (9 xanh 1 vàng)'],
+          ['Lượt #190', '🟦🟦🟪 [3★ SORASAKI HINA] (Plana cứu!)'],
+          ['Lượt #200', '🟪🟪 [FESTA: MISONO MIKA & HOSHINO]'],
+          ['Tỷ lệ 3★', '6.5% (Vượt chuẩn Hội Đồng GSC)'],
+        ],
+      }),
+      'banner_schedule.txt': cardFile({
+        title: 'KẾ HOẠCH TÍCH ĐÁ BANNER SẮP TỚI',
+        shortTitle: 'LỊCH BANNER TỚI',
+        rows: [
+          ['★ Đợt 1', 'Tuyển dụng Kỷ niệm Festa (6% 3★)'],
+          ['★ Đợt 2', 'Tái xuất Millennium & Shanhaijing'],
+          ['★ Đợt 3', 'Sự kiện mùa hè Abydos (Giới hạn)'],
+          ['Khuyến nghị', 'Plana nhắc giữ tối thiểu 24,000 💎!'],
+        ],
+      }),
+      'adult_card.key': cardFile({
+        title: 'KHÓA THẺ NGƯỜI LỚN // CẤP ĐỘ TỐI MẬT',
+        shortTitle: 'THẺ NGƯỜI LỚN [KEY]',
+        rows: [
+          ['Chủ sở hữu', 'SENSEI (Cố vấn Liên bang Schale)'],
+          ['Định danh', 'SCHALE-ROOT-7777-OMEGA'],
+          ['Trạng thái', 'NIÊM PHONG TRONG HÒM SHITTIM'],
+          ['Cảnh báo', 'Chỉ kích hoạt khi học sinh gặp nguy hiểm. Plana đang giám sát khóa.'],
+        ],
+      }),
     }
   }
 };
 
 const schaleTodoState = [
-  { id: 1, done: true, title: 'Sync Arona & Plana core', student: 'Arona & Plana' },
-  { id: 2, done: true, title: 'Deploy Kotori web server', student: 'Kotori' },
+  { id: 1, done: true, title: 'Đồng bộ lõi kép Arona & Plana trên Sanctum-VM', student: 'Arona & Plana' },
+  { id: 2, done: true, title: 'Bảo trì máy chủ kotori.click cùng Kotori', student: 'Kotori' },
   {
     id: 3,
     done: false,
-    title: 'Review Abydos water bills',
+    title: 'Phê duyệt hóa đơn nước tháng này cho Abydos',
     student: 'Ayane',
-    aliases: ['water', 'abydos', 'water bills', 'bills', 'ayane'],
+    aliases: ['water', 'abydos', 'water bills', 'bills', 'ayane', 'nuoc'],
     response: '[AYANE // ABYDOS] 👓 "Cảm ơn Sensei đã phê duyệt hóa đơn nước cho Abydos! Em đã đóng dấu thanh toán và gửi cho Hội Đồng rồi ạ~"'
   },
   {
     id: 4,
     done: false,
-    title: 'Sign off Seminar budget',
+    title: 'Ký duyệt báo cáo ngân sách Seminar với Yuuka',
     student: 'Yuuka',
-    aliases: ['budget', 'seminar', 'seminar budget', 'sign', 'yuuka'],
-    response: '[YUUKA // SEMINAR] 🧮 "Sensei đã ký duyệt ngân sách tháng này rồi nhé! Em sẽ không cằn nhằn về việc Sensei mua mô hình nữa đâu... (chắc vậy)!"'
+    aliases: ['budget', 'seminar', 'seminar budget', 'sign', 'yuuka', 'ngansach'],
+    response: '[YUUKA // SEMINAR] 🧮 "Sensei đã ký duyệt ngân sách quý 4 rồi nhé! Lần này em tạm tha vụ mô hình Kaiten đó... (chắc vậy)!"'
   },
   {
     id: 5,
     done: false,
-    title: 'Tea time with Trinity',
+    title: 'Dự tiệc trà chiều tại vườn hồng Trinity',
     student: 'Mika',
-    aliases: ['tea', 'trinity', 'tea time', 'rollcake', 'mika'],
+    aliases: ['tea', 'trinity', 'tea time', 'rollcake', 'mika', 'tra'],
     response: '[MIKA // TEA PARTY] ☕ "Waho~ Sensei đến uống trà chiều với em rồi! Mika đã chuẩn bị bánh roll cake dâu tây ngọt ngào nhất cho Sensei nè 💕"'
   }
 ];
 
 function updateTodoTxtContent() {
-  const lines = ['┌── [SENSEI SCHALE SCHEDULE] ────────┐'];
-  schaleTodoState.forEach((t) => {
-    const mark = t.done ? '[v]' : '[ ]';
-    lines.push(`  ${mark} ${t.id}. ${t.title}`);
+  const rows = schaleTodoState.map((t) => `${t.done ? '[v]' : '[ ]'} ${t.id}. ${t.title}`);
+  return renderSchaleCard({
+    title: 'LỊCH TRÌNH CÔNG TÁC SCHALE CỦA SENSEI',
+    shortTitle: 'LỊCH TRÌNH SCHALE',
+    rows,
   });
-  lines.push('└────────────────────────────────────┘');
-  const full = lines.join('\n');
-  if (vfs['/schale/sensei/documents']?.items['todo.txt']) {
-    vfs['/schale/sensei/documents'].items['todo.txt'].content = full;
+}
+
+function getKivotosNeofetch() {
+  const doneTasks = schaleTodoState.filter((t) => t.done).length;
+  const totalTasks = schaleTodoState.length;
+  const dossierCount = Object.keys(vfs['/schale/sensei/student_records']?.items || {}).length;
+  const arkUsedPb = 842 + (doneTasks - 2) * 6;
+  const isCompact = typeof window !== 'undefined' && window.innerWidth <= 560;
+
+  if (isCompact) {
+    return [
+      '  ╭── ✦ SANCTUM-VM // ARK ✦ ──╮',
+      '  │  A.R.O.N.A  &  P.L.A.N.A  │',
+      '  ╰───────────────────────────╯',
+      '  sensei@sanctum-vm',
+      '  ─────────────────────────────',
+      '  OS      : Shittim OS v2.4',
+      '  Hệ VM   : Sanctum-VM 4.8 (Ark)',
+      '  Lõi ảo  : Dual-Halo vCPU (2 Lõi)',
+      '  UI      : Halo-Compositor v2',
+      '  Shell   : Plana-TTY 2.4',
+      `  Học sinh: 194 ĐK (${dossierCount} hồ sơ)`,
+      '  Học viện: 9 trường liên kết GSC',
+      `  Lưu trữ : Sanctum [${arkUsedPb}/1024 PB]`,
+      `  Kho đá  : 24,000 Pyroxene 💎 (${doneTasks}/${totalTasks})`,
+      '  Trợ lý  : Arona 🍓 & Plana 💜',
+      '  Palette : ● ● ● ● ● ● ● ●',
+    ].join('\n');
   }
-  return full;
+
+  const logo = [
+    '        .──✦──.       ',
+    "      .'  / \\  '.     ",
+    "     /   / ✦ \\   \\    ",
+    '    │   <══✦══>   │   ',
+    "     \\   \\ ✦ /   /    ",
+    "      '.  \\ /  .'     ",
+    "        '──✦──'       ",
+    '    ┌─────────────┐   ',
+    '    │ SANCTUM-VM  │   ',
+    '    │ A.R.O.N.A & │   ',
+    '    │  P.L.A.N.A  │   ',
+    '    └─────────────┘   ',
+  ];
+
+  const info = [
+    'sensei@sanctum-vm',
+    '──────────────────────────────',
+    'OS       : Shittim Chest OS v2.4 (Kivotos)',
+    'Hệ VM    : Sanctum-VM 4.8 (Ark-Hypervisor)',
+    'Lõi ảo   : Dual-Halo vCPU (Arona + Plana)',
+    'Giao diện: Halo-Compositor // Schale Glass',
+    'Shell    : Plana-TTY 2.4 (Perez-Uzzah)',
+    `Học sinh : 194 đăng ký (${dossierCount} hồ sơ Schale)`,
+    'Học viện : 9 trường liên kết GSC',
+    `Lưu trữ  : Cục Sanctum [${arkUsedPb}/1,024 PB]`,
+    'Kho đá   : 24,000 Pyroxene 💎 · 2x Vé 10',
+    'Palette  : ● ● ● ● ● ● ● ●',
+  ];
+
+  const rows = logo.map((art, i) => `${art.padEnd(22, ' ')}  ${info[i] || ''}`);
+  return rows.join('\n');
+}
+
+function getKivotosStudentsRegistry() {
+  const isCompact = typeof window !== 'undefined' && window.innerWidth <= 560;
+  if (isCompact) {
+    return renderSchaleCard({
+      title: 'HỒ SƠ HỌC SINH KIVOTOS',
+      shortTitle: 'HỒ SƠ KIVOTOS (194)',
+      rows: [
+        ['Trinity', '39 HS (Tea Party, JTF)'],
+        ['Gehenna', '38 HS (Prefect, PS68)'],
+        ['Millennium', '36 HS (Seminar, Veritas)'],
+        ['Hyakkiyako', '24 HS (Yin-Yang, Ninja)'],
+        ['Abydos', '5 HS (Ủy Ban Đối Phó Nợ)'],
+        ['Trường khác', '52 HS (SRT, Shanhaijing)'],
+        '>> Gõ "cat rio.txt" để đọc hồ sơ!',
+      ],
+    });
+  }
+  return [
+    '┌── [CƠ SỞ DỮ LIỆU HỌC SINH KIVOTOS // SCHALE REGISTRY] ──┐',
+    '  Tổng quân số liên kết : 194 Học sinh  |  Trực chiến : 17 HS',
+    '  ─────────────────────────────────────────────────────────',
+    '  Trinity General     : 39 HS  [Tea Party · Sisterhood · JTF]',
+    '  Gehenna Academy     : 38 HS  [Prefect Team · PS68 · Gourmet]',
+    '  Millennium Science  : 36 HS  [Seminar · Veritas · C&C · GDD]',
+    '  Hyakkiyako Alliance : 24 HS  [Yin-Yang · Ninjutsu · Festival]',
+    '  Red Winter / Shanhai: 31 HS  [Spec Office · Huyền Long Môn]',
+    '  Valkyrie / SRT      : 21 HS  [Public Safety · RABBIT Platoon]',
+    '  Abydos High School  :  5 HS  [Foreclosure Task Force]',
+    '  ─────────────────────────────────────────────────────────',
+    '  >> Gõ "cat shiroko.txt" (hoặc rio, hina, mika, yuuka...)',
+    '└─────────────────────────────────────────────────────────┘',
+  ].join('\n');
+}
+
+function getKivotosStorageInfo() {
+  const doneTasks = schaleTodoState.filter((t) => t.done).length;
+  const arkUsedPb = 842 + (doneTasks - 2) * 6;
+  const isCompact = typeof window !== 'undefined' && window.innerWidth <= 560;
+  if (isCompact) {
+    return renderSchaleCard({
+      title: 'CỤC LƯU TRỮ SANCTUM',
+      shortTitle: 'LƯU TRỮ SANCTUM',
+      rows: [
+        ['Tổng cộng', `${arkUsedPb}/1024 PB (82.2%)`],
+        ['sanctum-core', '410/500 PB [ONLINE]'],
+        ['student-halo', '286/320 PB [SYNCED]'],
+        ['combat-data', '118/160 PB [ACTIVE]'],
+        ['pyroxene', '24,000 💎 [LOCKED]'],
+        ['sữa-dâu', '4.0/4.0 PB [ARONA]'],
+      ],
+    });
+  }
+  return [
+    '┌── [CỤC LƯU TRỮ SANCTUM // SHITTIM ARK CLUSTERS] ────────┐',
+    `  Tổng dung lượng : ${arkUsedPb} / 1,024 PB (82.2% Đã đồng bộ)`,
+    '  [████████░░] /ark/sanctum-core     410 / 500 PB  [ONLINE]',
+    '  [█████████░] /ark/student-halos    286 / 320 PB  [SYNCED]',
+    '  [███████░░░] /ark/combat-tactics   118 / 160 PB  [ACTIVE]',
+    '  [██████░░░░] /vault/pyroxene-safe   24,000 Gems  [LOCKED]',
+    '  [██████████] /cache/strawberry-milk  4.0 / 4.0 PB [ARONA]',
+    '└─────────────────────────────────────────────────────────┘',
+  ].join('\n');
+}
+
+function buildNeofetchRowSteps(neofetchLines) {
+  const steps = [];
+  let built = '';
+  neofetchLines.forEach((line, idx) => {
+    // 1) Empty newline step: cursor head glides diagonally down-left to col 0 without snapping!
+    if (idx > 0) {
+      built += '\n';
+      steps.push({ text: built, delay: 165 });
+    }
+    // 2) Mid-row sweep step (logo column on Desktop, or `Key : ` prefix on Mobile key-value rows)
+    const isDesktopTwoCol = line.length > 24 && /^[\s./\\'─│┌┐└┘═<>✦&A-Z-]{22}  /.test(line);
+    const colonIdx = line.indexOf(':');
+    if (isDesktopTwoCol) {
+      steps.push({ text: built + line.slice(0, 24), delay: 95 });
+    } else if (colonIdx > 1 && !/^\s*[╭│╰┌└]/.test(line)) {
+      steps.push({ text: built + line.slice(0, colonIdx + 2), delay: 95 });
+    }
+    // 3) Full row completion & calm pause before moving to next row
+    built += line;
+    steps.push({ text: built, delay: 155 });
+  });
+  return steps;
+}
+
+function animateNeofetchForTab(tab, includeTypedCmd = false) {
+  if (tab.typeTimer) clearTimeout(tab.typeTimer);
+  const isCompact = typeof window !== 'undefined' && window.innerWidth <= 560;
+  const promptStr = getPromptText(tab);
+  const cmdStr = 'neofetch';
+  const neofetchText = getKivotosNeofetch();
+  const neofetchLines = neofetchText.split('\n');
+  const footerLine = isCompact
+    ? '>> Gõ "help" · "students" · "vault"'
+    : '>> Gõ "help" xem lệnh · "students" · "storage" · "./profile.shc"';
+
+  const prefixBeforeFetch = includeTypedCmd ? `${promptStr} ${cmdStr}\n` : tab.log;
+  const finalLog = includeTypedCmd
+    ? `${prefixBeforeFetch}${neofetchText}\n\n${footerLine}\n`
+    : `${prefixBeforeFetch}${neofetchText}\n`;
+
+  const finishNeofetch = (instantScroll = false) => {
+    if (tab.typeTimer) {
+      clearTimeout(tab.typeTimer);
+      tab.typeTimer = null;
+    }
+    tab.log = finalLog;
+    tab.typing = false;
+    tab.rowGlideMode = false;
+    tab.interactive = true;
+    if (cmdInput) cmdInput.readOnly = false;
+    if (tab.id === activeTabId) {
+      renderCmdBody(true);
+      scrollTerminalToBottom(instantScroll);
+      cmdInput.focus();
+      wakeKittyCursor();
+    }
+  };
+
+  tab.skipTyping = () => finishNeofetch(false);
+
+  if (terminalMotionPreference.matches) {
+    finishNeofetch(true);
+    return;
+  }
+
+  const rowSteps = buildNeofetchRowSteps(neofetchLines);
+  let charIdx = 0;
+  let stepIdx = 0;
+  let footerIdx = 0;
+  let phase = includeTypedCmd ? 'type_cmd' : 'newline_before_fetch';
+
+  tab.typing = true;
+  if (includeTypedCmd) {
+    tab.log = `${promptStr} `;
+    tab.interactive = false;
+    tab.rowGlideMode = false;
+  } else {
+    tab.rowGlideMode = true;
+    if (cmdInput) cmdInput.readOnly = true;
+  }
+  renderCmdBody(true);
+
+  const stepAnim = () => {
+    if (!cmdTabsState.includes(tab) || !tab.typing) return;
+
+    if (phase === 'type_cmd') {
+      if (charIdx < cmdStr.length) {
+        charIdx += 1;
+        tab.log = `${promptStr} ${cmdStr.slice(0, charIdx)}`;
+        if (tab.id === activeTabId) {
+          renderCmdBody(true);
+          scrollTerminalToBottom(false);
+        }
+        tab.typeTimer = setTimeout(stepAnim, charIdx === cmdStr.length ? 210 : 48);
+      } else {
+        phase = 'newline_before_fetch';
+        tab.typeTimer = setTimeout(stepAnim, 10);
+      }
+      return;
+    }
+
+    if (phase === 'newline_before_fetch') {
+      tab.rowGlideMode = true;
+      tab.log = prefixBeforeFetch;
+      if (tab.id === activeTabId) {
+        renderCmdBody(true);
+        scrollTerminalToBottom(false);
+      }
+      phase = 'stream_fetch';
+      tab.typeTimer = setTimeout(stepAnim, 185);
+      return;
+    }
+
+    if (phase === 'stream_fetch') {
+      if (stepIdx < rowSteps.length) {
+        const s = rowSteps[stepIdx];
+        stepIdx += 1;
+        tab.log = prefixBeforeFetch + s.text;
+        if (tab.id === activeTabId) {
+          renderCmdBody(true);
+          scrollTerminalToBottom(false);
+        }
+        tab.typeTimer = setTimeout(stepAnim, s.delay);
+      } else if (includeTypedCmd) {
+        phase = 'type_footer';
+        tab.rowGlideMode = false;
+        tab.log = `${prefixBeforeFetch}${neofetchText}\n\n`;
+        if (tab.id === activeTabId) {
+          renderCmdBody(true);
+          scrollTerminalToBottom(false);
+        }
+        tab.typeTimer = setTimeout(stepAnim, 210);
+      } else {
+        finishNeofetch(false);
+      }
+      return;
+    }
+
+    if (phase === 'type_footer') {
+      if (footerIdx < footerLine.length) {
+        footerIdx += 1;
+        tab.log = `${prefixBeforeFetch}${neofetchText}\n\n${footerLine.slice(0, footerIdx)}`;
+        if (tab.id === activeTabId) {
+          renderCmdBody(true);
+          scrollTerminalToBottom(false);
+        }
+        tab.typeTimer = setTimeout(stepAnim, footerIdx === footerLine.length ? 180 : 20);
+      } else {
+        finishNeofetch(false);
+      }
+    }
+  };
+
+  tab.typeTimer = setTimeout(stepAnim, includeTypedCmd ? 240 : 40);
+}
+
+function runNeofetchIntroForTab(tab) {
+  animateNeofetchForTab(tab, true);
 }
 
 function openCmdTab() {
   if (isClosingTab) return;
   finishBootTyping();
 
-  const existingInteractiveTab = cmdTabsState.find((tab) => tab.interactive || tab.id === 'cmd-input-tab');
-  if (existingInteractiveTab) {
-    switchCmdTab(existingInteractiveTab.id);
+  if (cmdNewTab) {
+    animateTerminalElement(cmdNewTab, [
+      { transform: 'rotate(0deg) scale(1)' },
+      { transform: 'rotate(90deg) scale(1.22)' },
+      { transform: 'rotate(90deg) scale(1)' },
+    ], 300, HYPR_EASINGS.expressiveFast);
+  }
+
+  const maxInteractiveTabs = window.innerWidth <= 560 ? 2 : 3;
+  const interactiveTabs = cmdTabsState.filter((t) => !t.boot);
+
+  if (interactiveTabs.length >= maxInteractiveTabs) {
+    // Recycle latest interactive tab with full Hyprland open animation + fresh Kivotos neofetch
+    const reuseTab = interactiveTabs[interactiveTabs.length - 1];
+    if (reuseTab.typeTimer) clearTimeout(reuseTab.typeTimer);
+    reuseTab.cwd = '/schale/sensei';
+    reuseTab.input = '';
+    reuseTab.isNew = true;
+    reuseTab.interactive = false;
+    reuseTab.typing = true;
+    activeTabId = '';
+    switchCmdTab(reuseTab.id, 'open');
+    runNeofetchIntroForTab(reuseTab);
     return;
   }
 
-  if (cmdNewTab) {
-    animateTerminalElement(cmdNewTab, [
-      { transform: 'rotate(0deg)' }, { transform: 'rotate(90deg)' }
-    ], 220);
-  }
-
   tabCount += 1;
-  const id = 'cmd-input-tab';
-  const staticHeader = [
-    'SHITTIM CHEST OS [Kernel v2.4.0-kivotos (x86_64)]',
-    '(c) General Student Council. All rights reserved.',
-    '',
-  ].join('\n');
-  const tips = [
-    '>> SCHALE TACTICAL SUBSYSTEM READY.',
-    '>> Operator: Plana / A.R.O.N.A.',
-    '',
-    'System Navigation:',
-    '  ls                 List directories',
-    '  cd student_records Kivotos dossiers',
-    '  cat <file.txt>     Read student file',
-    '  ./profile.exe      Sensei Office',
-    '  help               Full directives',
-    '',
-  ].join('\n');
+  const termNumber = interactiveTabs.length + 1;
+  const id = termNumber === 1 ? 'cmd-input-tab' : `cmd-input-tab-${tabCount}`;
+  const titleLabel = interactiveTabs.length === 0 ? 'SANCTUM // VM-TTY' : `SANCTUM // VM #${termNumber}`;
+  const shortLabel = interactiveTabs.length === 0 ? 'SANCTUM-VM' : `VM #${termNumber}`;
+
   const tab = {
     id,
-    title: 'TERMINAL // SCHALE',
-    shortTitle: 'TERMINAL',
+    title: titleLabel,
+    shortTitle: shortLabel,
     type: 'terminal',
-    log: staticHeader,
+    log: '',
     input: '',
     cwd: '/schale/sensei',
     boot: false,
@@ -911,14 +2208,7 @@ function openCmdTab() {
   };
   cmdTabsState.push(tab);
   switchCmdTab(id, 'open');
-  typeTextForTab(tab, tips, 48, () => {
-    tab.interactive = true;
-    tab.typing = false;
-    if (tab.id === activeTabId) {
-      renderCmdBody();
-      cmdInput.focus();
-    }
-  });
+  runNeofetchIntroForTab(tab);
 }
 
 let isClosingTab = false;
@@ -943,6 +2233,7 @@ function closeCmdTab(tabId) {
     if (freshIndex !== -1) {
       const closingTab = cmdTabsState[freshIndex];
       if (closingTab.typeTimer) clearTimeout(closingTab.typeTimer);
+      closingTab.log = '';
       cmdTabsState.splice(freshIndex, 1);
       if (activeTabId === tabId) {
         activeTabId = cmdTabsState[Math.max(0, freshIndex - 1)].id;
@@ -952,17 +2243,26 @@ function closeCmdTab(tabId) {
       cmdBody.classList.remove('body-tab-closing');
     }
     renderCmd();
-    animateTerminalElement(cmdLog, [
-      { opacity: .4, transform: 'translateY(5px)' },
-      { opacity: 1, transform: 'translateY(0)' }
-    ]);
+    animateTerminalElement(
+      cmdLog,
+      [
+        { opacity: 0, transform: 'translate3d(-30px, 0, 0)' },
+        { opacity: 1, transform: 'translate3d(0, 0, 0)' },
+      ],
+      280,
+      HYPR_EASINGS.menuDecel
+    );
     isClosingTab = false;
-  }, terminalMotionPreference.matches ? 0 : 200);
+    wakeKittyCursor();
+  }, terminalMotionPreference.matches ? 0 : 190);
 }
 
 function normalizeUrl(value) {
-  if (/^https?:\/\//i.test(value)) return value;
-  if (/^[\w-]+(\.[\w-]+)+/.test(value)) return `https://${value}`;
+  const trimmed = (value || '').trim();
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (/\.(shc|exe|txt|md|key|sh|log|json|conf|cfg|ini|py|js)$/i.test(trimmed)) return '';
+  if (VALID_SHELL_COMMANDS.includes(trimmed.toLowerCase())) return '';
+  if (/^[\w-]+(\.[\w-]+)+\/?$/.test(trimmed)) return `https://${trimmed}`;
   return '';
 }
 
@@ -990,7 +2290,7 @@ function getDailyStudentTasklist() {
 
   const studentPool = [
     {
-      exe: 'shiroko.exe',
+      exe: 'shiroko.shc',
       club: 'Abydos',
       pid: 101,
       acts: [
@@ -1007,7 +2307,7 @@ function getDailyStudentTasklist() {
       ]
     },
     {
-      exe: 'hoshino.exe',
+      exe: 'hoshino.shc',
       club: 'Abydos',
       pid: 102,
       acts: [
@@ -1024,7 +2324,7 @@ function getDailyStudentTasklist() {
       ]
     },
     {
-      exe: 'yuuka.exe',
+      exe: 'yuuka.shc',
       club: 'Seminar',
       pid: 103,
       acts: [
@@ -1041,7 +2341,7 @@ function getDailyStudentTasklist() {
       ]
     },
     {
-      exe: 'hina.exe',
+      exe: 'hina.shc',
       club: 'Gehenna',
       pid: 104,
       acts: [
@@ -1058,7 +2358,7 @@ function getDailyStudentTasklist() {
       ]
     },
     {
-      exe: 'kotori.exe',
+      exe: 'kotori.shc',
       club: 'Veritas',
       pid: 105,
       acts: [
@@ -1075,7 +2375,7 @@ function getDailyStudentTasklist() {
       ]
     },
     {
-      exe: 'arisu.exe',
+      exe: 'arisu.shc',
       club: 'GameDev',
       pid: 106,
       acts: [
@@ -1092,7 +2392,7 @@ function getDailyStudentTasklist() {
       ]
     },
     {
-      exe: 'mika.exe',
+      exe: 'mika.shc',
       club: 'Trinity',
       pid: 107,
       acts: [
@@ -1109,7 +2409,7 @@ function getDailyStudentTasklist() {
       ]
     },
     {
-      exe: 'aru.exe',
+      exe: 'aru.shc',
       club: 'PS68',
       pid: 108,
       acts: [
@@ -1126,7 +2426,7 @@ function getDailyStudentTasklist() {
       ]
     },
     {
-      exe: 'fuuka.exe',
+      exe: 'fuuka.shc',
       club: 'Supply',
       pid: 109,
       acts: [
@@ -1143,7 +2443,7 @@ function getDailyStudentTasklist() {
       ]
     },
     {
-      exe: 'koharu.exe',
+      exe: 'koharu.shc',
       club: 'Justice',
       pid: 110,
       acts: [
@@ -1160,7 +2460,7 @@ function getDailyStudentTasklist() {
       ]
     },
     {
-      exe: 'plana.exe',
+      exe: 'plana.shc',
       club: 'Shittim',
       pid: 111,
       acts: [
@@ -1177,7 +2477,7 @@ function getDailyStudentTasklist() {
       ]
     },
     {
-      exe: 'arona.exe',
+      exe: 'arona.shc',
       club: 'Shittim',
       pid: 112,
       acts: [
@@ -1192,34 +2492,118 @@ function getDailyStudentTasklist() {
         'Ngủ nướng trong Hòm Shittim',
         'Tập nhảy vũ đạo Kivotos'
       ]
+    },
+    {
+      exe: 'rio.shc',
+      club: 'Seminar',
+      pid: 113,
+      acts: [
+        'Tối ưu thuật toán dự báo rủi ro trên Sanctum-VM',
+        'Điều phối mạng lưới drone giám sát Avant-Garde',
+        'Uống cà phê đen và chờ tin nhắn từ Sensei',
+        'Kiểm tra hệ thống phòng thủ tự động thành Eridu'
+      ],
+      shortActs: [
+        'Tối ưu dự báo trên Sanctum-VM',
+        'Điều phối mạng Avant-Garde',
+        'Uống cà phê đen chờ Sensei',
+        'Kiểm tra phòng thủ thành Eridu'
+      ]
+    },
+    {
+      exe: 'toki.shc',
+      club: 'C&C',
+      pid: 114,
+      acts: [
+        'Pyon-pyon~ Đứng nghiêm chờ lệnh và đòi Sensei xoa đầu',
+        'Bảo dưỡng khung giáp cơ khí Abi-Eshuh tại hầm C&C',
+        'Pha hồng trà chuẩn hầu gái thượng hạng cho Sensei',
+        'Giơ ngón tay chữ V ăn mừng hoàn thành nhiệm vụ'
+      ],
+      shortActs: [
+        'Pyon-pyon~ Chờ Sensei xoa đầu',
+        'Bảo dưỡng giáp Abi-Eshuh',
+        'Pha hồng trà hầu gái cho Sensei',
+        'Giơ chữ V mừng xong nhiệm vụ'
+      ]
+    },
+    {
+      exe: 'azusa.shc',
+      club: 'MakeUp',
+      pid: 115,
+      acts: [
+        'Ôm chặt gấu bông Momo Friends ôn bài thi phụ đạo',
+        'Bố trí bẫy chiến thuật diễn tập quanh ký túc xá',
+        'Cùng Hifumi đi săn hàng lưu niệm Peroro giới hạn',
+        'Ghi chép lời giảng của Sensei đầy kín cả cuốn sổ'
+      ],
+      shortActs: [
+        'Ôm gấu bông ôn bài phụ đạo',
+        'Diễn tập chiến thuật ký túc xá',
+        'Đi săn Peroro cùng Hifumi',
+        'Ghi chép lời giảng của Sensei'
+      ]
+    },
+    {
+      exe: 'kisaki.shc',
+      club: 'Shanhai',
+      pid: 116,
+      acts: [
+        'Thưởng trà hoa sen và duyệt sổ sách Huyền Long Môn',
+        'Tập thể dục dưỡng sinh buổi sớm trong sân đình',
+        'Mời Sensei dùng điểm tâm truyền thống Shanhaijing',
+        'Giữ trật tự các tuyến phố thương mại phương Đông'
+      ],
+      shortActs: [
+        'Thưởng trà duyệt sổ Huyền Long',
+        'Tập dưỡng sinh buổi sớm',
+        'Mời Sensei điểm tâm Shanhaijing',
+        'Giữ trật tự phố thương mại'
+      ]
+    },
+    {
+      exe: 'miyako.shc',
+      club: 'SRT',
+      pid: 117,
+      acts: [
+        'Cho đàn thỏ trắng ăn cà rốt tại trại công viên',
+        'Kiểm kê hộp cơm tiện lợi Sensei vừa tiếp tế cho đội',
+        'Bảo trì trực thăng chiến thuật của Trung đội RABBIT',
+        'Trực bộ đàm tần số riêng nối thẳng về văn phòng Schale'
+      ],
+      shortActs: [
+        'Cho đàn thỏ ăn ở công viên',
+        'Kiểm kê cơm hộp Sensei tặng',
+        'Bảo trì trực thăng đội RABBIT',
+        'Trực bộ đàm nối về Schale'
+      ]
     }
   ];
 
-  const isMobile = typeof window !== 'undefined' && window.innerWidth <= 520;
+  const isMobile = typeof window !== 'undefined' && window.innerWidth <= 560;
 
   if (isMobile) {
-    const lines = [`┌── [TASKLIST: ${dateStr} UTC+7] ────┐`];
+    const lines = [`┌─ [TASKLIST ${dateStr}] ───────────┐`];
     studentPool.forEach((st, idx) => {
       const actIdx = Math.floor(prng(idx * 7) * st.shortActs.length);
       const act = st.shortActs[actIdx];
       lines.push(`  ${st.exe} [${st.club}]`);
       lines.push(`  >> ${act}`);
     });
-    lines.push('└────────────────────────────────────┘');
+    lines.push('└───────────────────────────────────┘');
     return lines.join('\n');
   }
 
   const rows = [
-    `Image Name (Student)       PID  School      Current Kivotos Activity (${dateStr} UTC+7)`,
-    '========================= ==== =========== ==================================================='
+    `Process [Club]          PID  Hoạt động tại Kivotos (${dateStr} UTC+7)`,
+    '─────────────────────── ──── ──────────────────────────────────────────────────'
   ];
   studentPool.forEach((st, idx) => {
     const actIdx = Math.floor(prng(idx * 7) * st.acts.length);
     const act = st.acts[actIdx];
-    const nameCol = `${st.exe} [${st.club}]`.padEnd(25, ' ');
+    const nameCol = `${st.exe} [${st.club}]`.padEnd(23, ' ');
     const pidCol = String(st.pid).padEnd(4, ' ');
-    const schoolCol = st.club.padEnd(11, ' ');
-    rows.push(`${nameCol} ${pidCol} ${schoolCol} ${act}`);
+    rows.push(`${nameCol} ${pidCol} ${act}`);
   });
   return rows.join('\n');
 }
@@ -1238,39 +2622,110 @@ function fakeCommand(command, tab) {
 
   // DIRECTIVE: HELP
   if (['help', '?', '-h', '--help'].includes(lower)) {
+    if (typeof window !== 'undefined' && window.innerWidth <= 560) {
+      return renderSchaleCard({
+        title: 'LỆNH SANCTUM-VM',
+        shortTitle: 'LỆNH SANCTUM-VM',
+        rows: [
+          ['neofetch', 'Tổng quan hệ Sanctum-VM'],
+          ['sanctum-vm.shc', 'Giám sát 4 lõi ảo VM'],
+          ['students', 'Danh sách 194 học sinh'],
+          ['storage', 'Cục lưu trữ 1,024 PB'],
+          ['tasklist', 'Tiến trình .shc hôm nay'],
+          ['todo', 'Duyệt lịch trình Sensei'],
+          ['vault', 'Kho đá Pyroxene & gacha'],
+          ['ls, cd, cat', 'Đọc hồ sơ & tài liệu'],
+          ['tree', 'Cây thư mục hệ thống'],
+          ['shittim-auth.shc', 'Xác thực sinh trắc'],
+          ['profile.shc', 'Vào Văn phòng Sensei'],
+          ['clear / exit', 'Xóa màn / Đóng tab'],
+        ],
+      });
+    }
     return [
-      '┌── [SHITTIM CHEST DIRECTIVES] ──────┐',
-      '  [FILESYSTEM DIRECTIVES]',
-      '  ls, dir [-la]   List directory',
-      '  cd <dir>        Change directory',
-      '  cat <file>      Read file / dossier',
-      '  tree            Display system tree',
-      '  pwd             Print current path',
-      '  ./profile.exe   Launch Sensei Office',
+      '┌── [SHITTIM CHEST DIRECTIVES // SANCTUM-VM] ──┐',
+      '  [SANCTUM-VM & KIVOTOS TELEMETRY]',
+      '  neofetch         Tổng quan hệ máy ảo Sanctum-VM',
+      '  sanctum-vm.shc   Trạng thái 4 lõi ảo Ark-Hypervisor',
+      '  students         Hồ sơ 194 học sinh (15 hồ sơ chi tiết)',
+      '  storage / df     Cục lưu trữ Sanctum Ark [1,024 PB]',
+      '  tasklist         Tiến trình học sinh (.shc) hôm nay',
       '',
-      '  [SCHALE & BLUE ARCHIVE]',
-      '  tasklist        Students schedule ⏱',
-      '  status          Chest resonance',
-      '  recruit / gacha Pull 3★ envelope 💜',
-      '  pyroxene        Check vault reserves',
-      '  wallpaper / bg  Trigger wallpaper wipe 🖼',
-      '  warp            Initiate terminal warp jump ⚡',
-      '  arona / plana   Talk with operators',
+      '  [SCHALE OFFICE & PYROXENE VAULT]',
+      '  todo [check #]   Duyệt lịch trình công tác Sensei',
+      '  pyroxene / vault Kho báu Pyroxene, lịch banner & thẻ',
+      '  recruit / gacha  Quay phong bì tím 3★ 💜',
+      '  arona / plana    Trò chuyện cùng hai trợ lý',
+      '  wallpaper / warp Đổi hình nền / Nhảy không gian ⚡',
       '',
-      '  [SYSTEM UTILITIES]',
-      '  ipconfig        Kivotos network',
-      '  whoami, id      Sensei clearance',
-      '  ver, winver     Kernel diagnostics',
-      '  time, date      Kivotos time (UTC+7)',
-      '  ping            Ping Schale node',
-      '  clear / cls     Clear screen',
-      '  exit            Enter Sensei Office',
-      '└────────────────────────────────────┘'
+      '  [FILESYSTEM & SHITTIM CORE BINARIES (.shc)]',
+      '  ls, cd, cat      Duyệt student_records, documents...',
+      '  tree, pwd        Cây thư mục toàn hệ thống Schale',
+      '  shittim-auth.shc Xác thực sinh trắc Sensei',
+      '  profile.shc      Mở giao diện Văn phòng Sensei',
+      '  clear / exit     Xóa màn hình / Đóng phiên VM',
+      '└──────────────────────────────────────────────┘'
     ].join('\n');
   }
 
-  // DIRECTIVE: EXECUTE PROFILE.EXE
-  if (['./profile.exe', 'profile.exe', 'run profile.exe', './profile', 'profile', 'start profile.exe', 'start profile'].includes(lower)) {
+  // DIRECTIVE: NEOFETCH / FASTFETCH (SANCTUM-VM LORE TELEMETRY)
+  if (['neofetch', 'fastfetch', 'fetch', 'kivotos', 'sysinfo'].includes(cmd)) {
+    return getKivotosNeofetch();
+  }
+
+  // DIRECTIVE: STUDENTS REGISTRY
+  if (['students', 'hocsinh', 'roster'].includes(cmd)) {
+    return getKivotosStudentsRegistry();
+  }
+
+  // DIRECTIVE: SANCTUM STORAGE CLUSTERS
+  if (['storage', 'luutru', 'sanctum', 'df', 'free'].includes(cmd)) {
+    return getKivotosStorageInfo();
+  }
+
+  // DIRECTIVE: SANCTUM-VM HYPERVISOR MONITOR
+  if (['./sanctum-vm.shc', 'sanctum-vm.shc', './sanctum-vm.exe', 'sanctum-vm.exe', './sanctum-vm', 'sanctum-vm', 'vmstat', 'vm', 'hyprctl', 'kitty'].includes(cmd)) {
+    if (typeof window !== 'undefined' && window.innerWidth <= 560) {
+      return renderSchaleCard({
+        title: 'SANCTUM-VM 4.8 MONITOR',
+        shortTitle: 'SANCTUM-VM 4.8',
+        rows: [
+          ['Hypervisor', 'Ark Quantum Isolation'],
+          ['vCPU Core', 'Arona 50% | Plana 50%'],
+          ['UI Shell', 'Halo-Compositor / TTY'],
+          ['vm-01', 'arona.shc [ONLINE]'],
+          ['vm-02', 'plana.shc [ONLINE]'],
+          ['vm-03', 'kotori.shc [ONLINE]'],
+          ['vm-04', 'shittim-auth.shc [OK]'],
+        ],
+      });
+    }
+    return [
+      '┌── [SANCTUM-VM 4.8 // ARK-HYPERVISOR MONITOR] ───────────┐',
+      '  Hypervisor : Ark-Hypervisor Quantum Isolation (Active)',
+      '  vCPU Core  : Dual-Halo Neural Sync [Arona 50% | Plana 50%]',
+      '  UI Engine  : Halo-Compositor // Plana-TTY 2.4 Shell',
+      '  • vm-01    : arona.shc        [ONLINE]  Điều phối Tháp Sanctum',
+      '  • vm-02    : plana.shc        [ONLINE]  Giải mã khóa Perez-Uzzah',
+      '  • vm-03    : kotori.shc       [ONLINE]  Cụm web kotori.click',
+      '  • vm-04    : shittim-auth.shc [ACTIVE]  Bảo vệ sinh trắc Sensei',
+      '└─────────────────────────────────────────────────────────┘',
+    ].join('\n');
+  }
+
+  // DIRECTIVE: SHITTIM AUTH DAEMON
+  if (['./shittim-auth.shc', 'shittim-auth.shc', './shittim-auth.exe', 'shittim-auth.exe', './shittim-auth', 'shittim-auth', './shittim-init', 'shittim-init'].includes(cmd)) {
+    pulseHudElement('.hud-enc-badge');
+    pulseHudElement('.hud-sync');
+    return [
+      '[ PASS ] BIOMETRIC: SENSEI CONFIRMED (Level 10 Advisor)',
+      '[ PASS ] DECRYPT CORE: [PEREZ-UZZAH] ACTIVE',
+      '[ SYNC ] SANCTUM-VM: ARONA & PLANA LINKED (100% RESONANCE)',
+    ].join('\n');
+  }
+
+  // DIRECTIVE: EXECUTE PROFILE.SHC
+  if (['./profile.shc', 'profile.shc', 'run profile.shc', 'start profile.shc', './profile.exe', 'profile.exe', 'run profile.exe', './profile', 'profile', 'start profile.exe', 'start profile'].includes(lower)) {
     setTimeout(() => {
       enterConsole();
     }, 400);
@@ -1293,12 +2748,12 @@ function fakeCommand(command, tab) {
   // DIRECTIVE: UNAME & HOSTNAME
   if (cmd === 'uname') {
     if (args.includes('-a') || args.includes('-r')) {
-      return 'Linux shittim-chest 2.4.0-kivotos #1 SMP PREEMPT Kivotos x86_64 GNU/Linux';
+      return 'Sanctum-VM shittim-chest 2.4.0-kivotos #1 SMP Ark-Hypervisor Dual-Halo vCPU ShittimOS';
     }
-    return 'Linux';
+    return 'Sanctum-VM';
   }
   if (cmd === 'hostname') {
-    return 'shittim-chest';
+    return 'sanctum-vm';
   }
 
   // DIRECTIVE: UPTIME
@@ -1350,7 +2805,21 @@ function fakeCommand(command, tab) {
     if (!node) return `ls: cannot access '${pathArg || cwd}': No such file or directory`;
 
     if (isLong || isAll) {
-      const count = Object.keys(node.items).length;
+      const isCompact = typeof window !== 'undefined' && window.innerWidth <= 560;
+      const count = Object.keys(node.items).length + (isAll && targetDir === '/schale/sensei' ? 1 : 0);
+      if (isCompact) {
+        const lines = [`total ${count * 4}`];
+        for (const [name, item] of Object.entries(node.items)) {
+          if (item.type === 'dir' || item.type === 'dir_ref') {
+            lines.push(`drwxr-xr-x 4.0K ${name}/`);
+          } else if (item.type === 'exec') {
+            lines.push(`-rwxr-xr-x 8.0K ${name}`);
+          } else {
+            lines.push(`-rw-r--r-- 1.0K ${name}`);
+          }
+        }
+        return lines.join('\n');
+      }
       const lines = [
         `total ${count * 4}`,
         `drwxr-xr-x 4 sensei schale 4096 Nov 22 08:00 .`,
@@ -1358,11 +2827,11 @@ function fakeCommand(command, tab) {
       ];
       for (const [name, item] of Object.entries(node.items)) {
         if (item.type === 'dir' || item.type === 'dir_ref') {
-          lines.push(`drwxr-xr-x 2 sensei schale 4096 Nov 22 08:00 ${name}/`);
+          lines.push(`drwxr-xr-x 2 sensei schale 4096 Nov 24 08:00 ${name}/`);
         } else if (item.type === 'exec') {
-          lines.push(`-rwxr-xr-x 1 sensei schale 8192 Nov 22 08:00 ${name}*`);
+          lines.push(`-rwxr-xr-x 1 sensei schale 8192 Nov 24 08:00 ${name}`);
         } else {
-          lines.push(`-rw-r--r-- 1 sensei schale 1024 Nov 22 08:00 ${name}`);
+          lines.push(`-rw-r--r-- 1 sensei schale 1024 Nov 24 08:00 ${name}`);
         }
       }
       return lines.join('\n');
@@ -1373,7 +2842,7 @@ function fakeCommand(command, tab) {
       if (item.type === 'dir' || item.type === 'dir_ref') {
         dirLines.push(`[DIR]  ${name}/`);
       } else if (item.type === 'exec') {
-        dirLines.push(`[EXEC] ${name}*`);
+        dirLines.push(`[EXEC] ${name}`);
       } else {
         dirLines.push(`[FILE] ${name}`);
       }
@@ -1429,7 +2898,7 @@ function fakeCommand(command, tab) {
       if (!node || !node.items) return null;
       if (node.items[search]) return node.items[search];
       const foundKey = Object.keys(node.items).find(
-        (k) => k.toLowerCase() === search || k.toLowerCase().replace(/\.txt$/, '') === search
+        (k) => k.toLowerCase() === search || k.toLowerCase().replace(/\.(txt|key|md)$/, '') === search
       );
       return foundKey ? node.items[foundKey] : null;
     }
@@ -1452,7 +2921,7 @@ function fakeCommand(command, tab) {
       const file = findFile(vfs[targetDir], filePart);
       if (file) {
         if (file.type === 'dir' || file.type === 'dir_ref') return `cat: ${args[0]}: Is a directory`;
-        if (file.type === 'exec') return `cat: ${args[0]}: Cannot display binary ELF executable file. Run ./${filePart} instead.`;
+        if (file.type === 'exec') return `cat: ${args[0]}: Cannot display Shittim Chest binary (.shc). Run ./${filePart} instead.`;
         return file.content;
       }
     }
@@ -1460,13 +2929,15 @@ function fakeCommand(command, tab) {
     const file = findFile(vfs[cwd], target);
     if (file) {
       if (file.type === 'dir' || file.type === 'dir_ref') return `cat: ${args[0]}: Is a directory`;
-      if (file.type === 'exec') return `cat: ${args[0]}: Cannot display binary ELF executable file. Run ./${args[0]} instead.`;
+      if (file.type === 'exec') return `cat: ${args[0]}: Cannot display Shittim Chest binary (.shc). Run ./${args[0]} instead.`;
       return file.content;
     }
 
     if (cwd === '/schale/sensei') {
-      const studentFile = findFile(vfs['/schale/sensei/student_records'], target);
-      if (studentFile) return studentFile.content;
+      for (const subPath of ['/schale/sensei/student_records', '/schale/sensei/documents', '/schale/sensei/pyroxene_vault']) {
+        const subFile = findFile(vfs[subPath], target);
+        if (subFile) return subFile.content;
+      }
     }
 
     return `cat: ${args[0]}: No such file or directory`;
@@ -1474,10 +2945,16 @@ function fakeCommand(command, tab) {
 
   // BLUE ARCHIVE & KIVOTOS COMMANDS
   if (lower === 'recruit' || lower === 'gacha') {
-    return "[PLANA'S BLESSING] ✨ A miraculous purple envelope has appeared! 💜 Congratulations Sensei, rate-up student recruited!";
+    return "[PLANA'S BLESSING] ✨ Phong bì tím lấp lánh đã xuất hiện! 💜 Chúc mừng Sensei đón học sinh 3★ Rate-up về Schale!";
   }
-  if (['pyroxene', 'gems', 'gem', 'pyro'].includes(lower)) {
-    return '[SCHALE VAULT] 💎 Pyroxenes: 24,000 (1 Spark ready! Sensei can safely pull the next banner.)';
+  if (['pyroxene', 'gems', 'gem', 'pyro', 'vault'].includes(lower)) {
+    return vfs['/schale/sensei/pyroxene_vault']?.items['balance.txt']?.content || '[SCHALE VAULT] 💎 Pyroxenes: 24,000';
+  }
+  if (cmd === 'budget') {
+    return vfs['/schale/sensei/documents']?.items['seminar_budget_q4.txt']?.content || '';
+  }
+  if (cmd === 'incidents') {
+    return vfs['/schale/sensei/documents']?.items['kivotos_incident_log.txt']?.content || '';
   }
   if (lower === 'arona') {
     return '[ARONA] 🍓 "Sensei! Welcome back! Don\'t forget to drink your strawberry milk! Everything in Kivotos is peaceful today~"';
@@ -1505,7 +2982,7 @@ function fakeCommand(command, tab) {
   }
   if (['warp', 'hyperwarp', 'jump'].includes(lower)) {
     setTimeout(() => {
-      enterConsole();
+      enterConsole('warp');
     }, 250);
     return '>> [WARP DRIVE] Perez-Uzzah quantum coordinates locked. Engaging Sanctum warp jump...';
   }
@@ -1527,27 +3004,28 @@ function fakeCommand(command, tab) {
     return args.join(' ');
   }
   if (['tree'].includes(cmd)) {
-    return [
-      'Folder PATH listing for volume SCHALE_OS',
-      'C:.',
-      '├── documents',
-      '│   ├── schale_protocol.txt',
-      '│   └── todo.txt',
-      '├── pyroxene_vault',
-      '│   └── balance.txt',
-      '├── student_records',
-      '│   ├── arisu.txt',
-      '│   ├── arona.txt',
-      '│   ├── hina.txt',
-      '│   ├── hoshino.txt',
-      '│   ├── kotori.txt',
-      '│   ├── mika.txt',
-      '│   ├── plana.txt',
-      '│   ├── shiroko.txt',
-      '│   └── yuuka.txt',
-      '├── profile.exe',
-      '└── README.txt'
-    ].join('\n');
+    const isCompact = typeof window !== 'undefined' && window.innerWidth <= 560;
+    const rootItems = Object.entries(vfs['/schale/sensei']?.items || {});
+    const treeLines = [
+      isCompact ? 'Cây thư mục SANCTUM-VM (~)' : 'Cây thư mục hệ thống SANCTUM-VM (/schale/sensei)',
+      '/schale/sensei',
+    ];
+    rootItems.forEach(([name, item], idx) => {
+      const isLastRoot = idx === rootItems.length - 1;
+      const rootPrefix = isLastRoot ? '└── ' : '├── ';
+      if (item.type === 'dir_ref' && vfs[item.target]) {
+        treeLines.push(`${rootPrefix}${name}`);
+        const children = Object.keys(vfs[item.target].items || {});
+        const childPipe = isLastRoot ? '    ' : '│   ';
+        children.forEach((childName, cIdx) => {
+          const isLastChild = cIdx === children.length - 1;
+          treeLines.push(`${childPipe}${isLastChild ? '└── ' : '├── '}${childName}`);
+        });
+      } else {
+        treeLines.push(`${rootPrefix}${name}`);
+      }
+    });
+    return treeLines.join('\n');
   }
   if (['ipconfig', 'ifconfig'].includes(cmd)) {
     const isMobile = typeof window !== 'undefined' && window.innerWidth <= 520;
@@ -1584,7 +3062,7 @@ function fakeCommand(command, tab) {
     ].join('\n');
   }
   if (['ver', 'winver'].includes(cmd)) {
-    return 'Microsoft Windows [Version 10.0.22631.3007] // WSL2 (Kivotos Shittim Subsystem v2.4.0)';
+    return 'Shittim Chest OS [Kernel v2.4.0-kivotos] // Sanctum-VM 4.8 (Ark-Hypervisor) + Plana-TTY 2.4';
   }
   if (['tasklist', 'ps', 'tasks'].includes(cmd)) {
     return getDailyStudentTasklist();
@@ -1618,6 +3096,9 @@ function fakeCommand(command, tab) {
 
     if (!targetArg) {
       const scheduleBox = updateTodoTxtContent();
+      if (typeof window !== 'undefined' && window.innerWidth <= 560) {
+        return `${scheduleBox}\n>> Gõ "check <3-5>" hoặc "todo reset"`;
+      }
       return `${scheduleBox}\n>> [HƯỚNG DẪN TƯƠNG TÁC]:\n   - Gõ "todo check <3-5>" hoặc "check 3" để hoàn thành nhiệm vụ!\n   - Gõ "todo reset" nếu muốn đặt lại ban đầu.`;
     }
 
@@ -1653,6 +3134,17 @@ function fakeCommand(command, tab) {
     }
     return reply;
   }
+  // DIRECTIVE: EXECUTE STUDENT .SHC DAEMON (also accepts legacy .exe alias)
+  const bareBin = cmd.replace(/^\.\//, '').replace(/\.exe$/i, '.shc');
+  if (/^[a-z0-9_-]+\.shc$/.test(bareBin) && SHC_COLOR_MAP[bareBin]) {
+    const stuKey = bareBin.replace(/\.shc$/, '');
+    const dossier = vfs['/schale/sensei/student_records']?.items[`${stuKey}.txt`];
+    if (dossier) {
+      return `[ PASS ] SHITTIM CORE EXEC: Đang kết nối tiến trình ${bareBin}...\n${dossier.content}`;
+    }
+    return `[ PASS ] SHITTIM CORE EXEC: Tiến trình ${bareBin} đang hoạt động ổn định trên lõi Halo-vCPU (100% Sync).`;
+  }
+
   if (lower.startsWith('run ') || lower.startsWith('npm ') || lower.startsWith('python ') || lower.startsWith('git ')) {
     return `Executing "${command}"...\n[OK] Shittim Chest process daemon completed with code 0.`;
   }
@@ -1668,19 +3160,40 @@ const cmdBodyEl = document.querySelector('.cmd-body');
 
 function toggleMaximizeWindow() {
   if (!cmdWindowEl || !cmdCtrlMax) return;
+  const firstRect = cmdWindowEl.getBoundingClientRect();
   const isMax = cmdWindowEl.classList.toggle('maximized');
   cmdCtrlMax.textContent = isMax ? '❐' : '□';
   cmdCtrlMax.title = isMax ? 'Khôi phục kích thước' : 'Phóng to';
+  syncKittyCanvasSize();
+
+  if (!terminalMotionPreference.matches && cmdWindowEl.animate) {
+    const lastRect = cmdWindowEl.getBoundingClientRect();
+    const dx = firstRect.left - lastRect.left;
+    const dy = firstRect.top - lastRect.top;
+    const sx = firstRect.width / (lastRect.width || 1);
+    const sy = firstRect.height / (lastRect.height || 1);
+    const anim = animateTerminalElement(
+      cmdWindowEl,
+      [
+        { transformOrigin: 'top left', transform: `translate3d(${dx}px, ${dy}px, 0) scale3d(${sx}, ${sy}, 1)` },
+        { transformOrigin: 'top left', transform: 'translate3d(0, 0, 0) scale3d(1, 1, 1)' },
+      ],
+      360,
+      HYPR_EASINGS.md3Decel
+    );
+    anim?.finished?.then(() => wakeKittyCursor(true), () => {});
+  }
+  wakeKittyCursor(true);
 }
 
 if (cmdCtrlMin) {
-  cmdCtrlMin.addEventListener('click', enterConsole);
+  cmdCtrlMin.addEventListener('click', () => enterConsole('minimize'));
 }
 if (cmdCtrlMax) {
   cmdCtrlMax.addEventListener('click', toggleMaximizeWindow);
 }
 if (cmdCtrlClose) {
-  cmdCtrlClose.addEventListener('click', enterConsole);
+  cmdCtrlClose.addEventListener('click', () => enterConsole('close'));
 }
 if (cmdTitlebarEl) {
   cmdTitlebarEl.addEventListener('dblclick', (e) => {
@@ -1733,8 +3246,13 @@ cmdInput.addEventListener('keydown', (event) => {
     if (parts.length === 1) {
       const typed = parts[0].toLowerCase();
       const candidates = [
-        'ls', 'dir', 'cd', 'cat', 'type', 'tree', 'pwd', './profile.exe', 'status', 'recruit',
-        'pyroxene', 'todo', 'check', 'protocol', 'arona', 'plana', 'ipconfig', 'ver', 'tasklist', 'echo', 'calc', 'whoami', 'uname', 'uptime', 'clear', 'help', 'wallpaper', 'bg', 'warp'
+        'neofetch', 'fastfetch', 'sanctum-vm.shc', 'shittim-auth.shc', 'profile.shc',
+        './sanctum-vm.shc', './shittim-auth.shc', './profile.shc', 'vmstat',
+        'students', 'hocsinh', 'storage', 'luutru', 'df', 'vault', 'pyroxene',
+        'ls', 'dir', 'cd', 'cat', 'type', 'tree', 'pwd', 'status', 'recruit', 'gacha',
+        'todo', 'check', 'protocol', 'budget', 'incidents', 'arona', 'plana',
+        'ipconfig', 'ver', 'tasklist', 'echo', 'calc', 'whoami', 'uname', 'uptime',
+        'clear', 'help', 'wallpaper', 'bg', 'warp', 'exit'
       ];
       const match = candidates.find((c) => c.startsWith(typed));
       if (match) {
@@ -1788,16 +3306,108 @@ cmdTabs.addEventListener('click', (event) => {
 cmdNewTab.addEventListener('click', openCmdTab);
 cmdInput.addEventListener('input', () => {
   activeCmdTab().input = cmdInput.value;
+  kittyState.lastMoveTime = performance.now();
+  wakeKittyCursor();
 });
+['keyup', 'click', 'focus', 'blur', 'scroll', 'select'].forEach((evtName) => {
+  cmdInput.addEventListener(evtName, () => {
+    kittyState.lastMoveTime = performance.now();
+    wakeKittyCursor();
+  }, { passive: true });
+});
+
+function trimTabScrollback(tab, maxLines = 260) {
+  if (!tab || tab.boot || !tab.log) return;
+  const nlCount = (tab.log.match(/\n/g) || []).length;
+  if (nlCount <= maxLines) return;
+  const lines = tab.log.split('\n');
+  tab.log = lines.slice(lines.length - maxLines).join('\n');
+}
+
+function streamCommandOutputForTab(tab, outputText) {
+  trimTabScrollback(tab, 260);
+  const outLines = outputText.split('\n');
+  if (terminalMotionPreference.matches || outLines.length <= 2) {
+    tab.typing = false;
+    tab.rowGlideMode = false;
+    tab.log += `${outputText}\n`;
+    renderCmdBody(true);
+    return;
+  }
+
+  if (tab.typeTimer) clearTimeout(tab.typeTimer);
+  const baseLog = tab.log;
+  let lineIdx = 0;
+  let streamedText = '';
+  let subPhase = 'line';
+  tab.typing = true;
+  tab.rowGlideMode = true;
+  const glideDelay = outLines.length > 16 ? 52 : 72;
+  const holdDelay = outLines.length > 16 ? 68 : 96;
+
+  const finishBurst = () => {
+    if (tab.typeTimer) {
+      clearTimeout(tab.typeTimer);
+      tab.typeTimer = null;
+    }
+    tab.log = `${baseLog}${outputText}\n`;
+    tab.typing = false;
+    tab.rowGlideMode = false;
+    tab.interactive = true;
+    if (tab.id === activeTabId) {
+      renderCmdBody(true);
+      cmdInput.focus();
+      wakeKittyCursor();
+    }
+  };
+
+  tab.skipTyping = finishBurst;
+
+  const stepBurst = () => {
+    if (!cmdTabsState.includes(tab) || !tab.typing) return;
+    if (subPhase === 'newline') {
+      streamedText += '\n';
+      tab.log = baseLog + streamedText;
+      if (tab.id === activeTabId) {
+        renderCmdBody(true);
+      }
+      subPhase = 'line';
+      tab.typeTimer = setTimeout(stepBurst, glideDelay);
+      return;
+    }
+
+    streamedText += outLines[lineIdx];
+    lineIdx += 1;
+    tab.log = baseLog + streamedText;
+    if (tab.id === activeTabId) {
+      renderCmdBody(true);
+    }
+    if (lineIdx >= outLines.length) {
+      finishBurst();
+    } else {
+      subPhase = 'newline';
+      tab.typeTimer = setTimeout(stepBurst, holdDelay);
+    }
+  };
+
+  stepBurst();
+}
+
 cmdForm.addEventListener('submit', (event) => {
   event.preventDefault();
   const tab = activeCmdTab();
+  if (tab.typing && typeof tab.skipTyping === 'function') {
+    tab.skipTyping();
+  }
   const command = cmdInput.value.trim();
   if (!command) return;
+
   if (['cls', 'clear'].includes(command.toLowerCase())) {
     tab.log = '';
     tab.input = '';
-    renderCmdBody();
+    cmdInput.value = '';
+    renderCmdBody(true);
+    wakeKittyCursor();
     return;
   }
   if (!cmdHistory.length || cmdHistory[cmdHistory.length - 1] !== command) {
@@ -1806,18 +3416,29 @@ cmdForm.addEventListener('submit', (event) => {
   cmdHistoryIndex = -1;
   const promptText = getPromptText(tab);
   tab.log += `${tab.log.endsWith('\n') ? '' : '\n'}${promptText} ${command}\n`;
+  tab.input = '';
+  cmdInput.value = '';
+
+  const firstWord = command.split(/\s+/)[0].toLowerCase();
+  if (['neofetch', 'fastfetch', 'fetch', 'kivotos', 'sysinfo'].includes(firstWord)) {
+    animateNeofetchForTab(tab, false);
+    return;
+  }
   const url = normalizeUrl(command);
   if (url) {
     window.open(url, '_blank', 'noopener,noreferrer');
     tab.log += `Opening ${url} in a new tab...\n`;
+    renderCmdBody(true);
+    scrollTerminalToBottom();
   } else {
     const res = fakeCommand(command, tab);
     if (res) {
-      tab.log += `${res}\n`;
+      streamCommandOutputForTab(tab, res);
+    } else {
+      renderCmdBody(true);
+      scrollTerminalToBottom();
     }
   }
-  tab.input = '';
-  renderCmdBody();
 });
 
 function setStatusClass(status) {
@@ -1830,17 +3451,21 @@ function setStatusClass(status) {
 
 function getAvatarUrl(user) {
   if (!user?.avatar) return '';
-  const ext = user.avatar.startsWith('a_') ? 'gif' : 'png';
-  return `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.${ext}?size=256`;
+  if (user.avatar.startsWith('a_')) {
+    return `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.webp?size=128&animated=true`;
+  }
+  return `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.webp?size=128`;
 }
 
 function getDiscordDecorationUrls(user) {
   const asset = user?.avatar_decoration_data?.asset;
   if (!asset) return [];
   const normalized = asset.replace(/^avatar-decoration-presets\//, '');
+  // Match official Discord Desktop behavior: crisp 24KB static PNG at idle (0% WebP decode CPU),
+  // seamlessly animates via 128px Animated WebP on avatar hover!
   return [
-    `https://cdn.discordapp.com/avatar-decoration-presets/${normalized}.png?size=240&passthrough=true`,
-    `https://cdn.discordapp.com/avatar-decoration-presets/${normalized}.png?size=96&passthrough=true`,
+    `https://cdn.discordapp.com/avatar-decoration-presets/${normalized}.png?size=128&passthrough=false`,
+    `https://cdn.discordapp.com/avatar-decoration-presets/${normalized}.webp?size=128&animated=true`,
   ];
 }
 
@@ -1954,9 +3579,9 @@ function setActivityImage(image, fallback, src, alt, fallbackSrc = '') {
   const nextSrc = src || fallbackSrc || '';
   if (image.dataset.activitySrc === nextSrc && nextSrc) return;
   image.dataset.activitySrc = nextSrc;
-  image.loading = 'eager';
+  image.loading = isProfileActive ? 'eager' : 'lazy';
   image.decoding = 'async';
-  image.fetchPriority = 'high';
+  image.fetchPriority = isProfileActive ? 'high' : 'low';
   image.alt = alt || 'Ảnh hoạt động';
   image.onerror = () => {
     if (fallbackSrc && image.src !== fallbackSrc && !image.src.endsWith(fallbackSrc.replace(/^\./, ''))) {
@@ -2211,23 +3836,58 @@ function setLocalDecoration() {
 
 function setDiscordDecoration(urls) {
   if (!urls.length) {
+    delete presenceEls.decoration.dataset.staticUrl;
+    delete presenceEls.decoration.dataset.animUrl;
     if (presenceEls.decoration.dataset.source !== 'local') setLocalDecoration();
+    return;
+  }
+  const staticUrl = urls[0];
+  const animUrl = urls[1] || urls[0];
+  if (presenceEls.decoration.dataset.source === 'discord' && presenceEls.decoration.dataset.staticUrl === staticUrl) {
     return;
   }
 
   let index = 0;
   presenceEls.decoration.dataset.source = 'discord';
+  presenceEls.decoration.dataset.staticUrl = staticUrl;
+  presenceEls.decoration.dataset.animUrl = animUrl;
+  presenceEls.decoration.dataset.activeUrl = staticUrl;
   presenceEls.decoration.onerror = () => {
     index += 1;
     if (urls[index]) {
+      presenceEls.decoration.dataset.activeUrl = urls[index];
       presenceEls.decoration.src = urls[index];
     } else {
       presenceEls.decoration.onerror = null;
+      delete presenceEls.decoration.dataset.activeUrl;
+      delete presenceEls.decoration.dataset.staticUrl;
+      delete presenceEls.decoration.dataset.animUrl;
       setLocalDecoration();
     }
   };
-  presenceEls.decoration.src = urls[index];
+  presenceEls.decoration.src = staticUrl;
 }
+
+// Animate Discord Nitro avatar decoration on hover (zero idle WebP decoding CPU, just like Discord Desktop)
+(() => {
+  const avatarWrap = document.querySelector('.avatar-wrap');
+  if (!avatarWrap || !presenceEls.decoration) return;
+  avatarWrap.addEventListener('pointerenter', (e) => {
+    if (e.pointerType === 'touch') return;
+    const dec = presenceEls.decoration;
+    if (dec.dataset.source === 'discord' && dec.dataset.animUrl && dec.dataset.activeUrl !== dec.dataset.animUrl) {
+      dec.dataset.activeUrl = dec.dataset.animUrl;
+      dec.src = dec.dataset.animUrl;
+    }
+  }, { passive: true });
+  avatarWrap.addEventListener('pointerleave', () => {
+    const dec = presenceEls.decoration;
+    if (dec.dataset.source === 'discord' && dec.dataset.staticUrl && dec.dataset.activeUrl !== dec.dataset.staticUrl) {
+      dec.dataset.activeUrl = dec.dataset.staticUrl;
+      dec.src = dec.dataset.staticUrl;
+    }
+  }, { passive: true });
+})();
 
 const vietnamClockFormatter = new Intl.DateTimeFormat('en-US', {
     timeZone: 'Asia/Ho_Chi_Minh',
@@ -2242,62 +3902,57 @@ function formatVietnamTime() {
   return `VN ${get('hour')}:${get('minute')}:${get('second')} ${get('dayPeriod')}`;
 }
 
+let vietnamClockTimer = null;
+let profileTypingTimer = null;
+let decorationRotateTimer = null;
+let profileTypingWordIndex = 0;
+let profileTypingCharIndex = 0;
+let profileTypingDeleting = false;
+
 function updateVietnamClock() {
-  if (document.hidden || !profileScreen.classList.contains('active')) return;
-  presenceEls.updated.textContent = formatVietnamTime();
+  if (document.hidden || !isProfileActive || document.body.classList.contains('wallpaper-peek-mode')) return;
+  const nextTime = formatVietnamTime();
+  if (presenceEls.updated.textContent !== nextTime) {
+    presenceEls.updated.textContent = nextTime;
+  }
 }
 
-updateVietnamClock();
-setInterval(updateVietnamClock, 1000);
-
-function startProfileNameTyping() {
+function stepProfileNameTyping() {
+  profileTypingTimer = null;
   const target = presenceEls.typingName;
-  if (!target) return;
+  const identitySec = target?.closest('.identity-section');
+  if (!target || document.hidden || !isProfileActive || document.body.classList.contains('wallpaper-peek-mode')) {
+    identitySec?.classList.remove('is-typing');
+    return;
+  }
+  const word = profileTypingWords[profileTypingWordIndex];
+  target.textContent = word.slice(0, profileTypingCharIndex);
 
-  let wordIndex = 0;
-  let charIndex = 0;
-  let deleting = false;
+  const typeSpeed = Math.max(55, Math.min(95, Math.floor(820 / word.length)));
+  const deleteSpeed = Math.max(35, Math.min(55, Math.floor(460 / word.length)));
 
-  const tick = () => {
-    if (document.hidden || !profileScreen.classList.contains('active')) {
-      setTimeout(tick, 500);
-      return;
-    }
-    const word = profileTypingWords[wordIndex];
-    target.textContent = word.slice(0, charIndex);
-
-    // Tự động tính tốc độ theo độ dài: từ dài gõ nhanh hơn để không bị lê thê
-    const typeSpeed = Math.max(35, Math.min(85, Math.floor(650 / word.length)));
-    const deleteSpeed = Math.max(20, Math.min(45, Math.floor(350 / word.length)));
-
-    if (!deleting && charIndex < word.length) {
-      charIndex += 1;
-      setTimeout(tick, typeSpeed);
-      return;
-    }
-
-    if (!deleting) {
-      deleting = true;
-      // Chờ một chút sau khi gõ xong để người xem kịp đọc
-      setTimeout(tick, wordIndex === 0 ? 2500 : 1300);
-      return;
-    }
-
-    if (charIndex > 0) {
-      charIndex -= 1;
-      setTimeout(tick, deleteSpeed);
-      return;
-    }
-
-    deleting = false;
-    wordIndex = (wordIndex + 1) % profileTypingWords.length;
-    setTimeout(tick, 250);
-  };
-
-  tick();
+  if (!profileTypingDeleting && profileTypingCharIndex < word.length) {
+    identitySec?.classList.add('is-typing');
+    profileTypingCharIndex += 1;
+    profileTypingTimer = setTimeout(stepProfileNameTyping, typeSpeed);
+    return;
+  }
+  if (!profileTypingDeleting) {
+    identitySec?.classList.remove('is-typing');
+    profileTypingDeleting = true;
+    profileTypingTimer = setTimeout(stepProfileNameTyping, profileTypingWordIndex === 0 ? 22000 : 14000);
+    return;
+  }
+  if (profileTypingCharIndex > 0) {
+    identitySec?.classList.add('is-typing');
+    profileTypingCharIndex -= 1;
+    profileTypingTimer = setTimeout(stepProfileNameTyping, deleteSpeed);
+    return;
+  }
+  profileTypingDeleting = false;
+  profileTypingWordIndex = (profileTypingWordIndex + 1) % profileTypingWords.length;
+  profileTypingTimer = setTimeout(stepProfileNameTyping, 450);
 }
-
-startProfileNameTyping();
 
 let spotifySocket = null;
 let spotifyReconnectTimer = null;
@@ -2388,7 +4043,11 @@ function connectSpotifyWS() {
   };
 }
 
-connectSpotifyWS();
+// Defer background presence sockets briefly so initial terminal entrance animates at locked 60/120fps
+setTimeout(() => {
+  connectSpotifyWS();
+  connectDiscordSocket();
+}, 680);
 
 async function fetchDiscordPresence(force = false) {
   try {
@@ -2425,7 +4084,10 @@ function applyDiscordPresence(data) {
     currentDiscordPlatform = clientText || (status === 'offline' ? 'Offline' : 'Online');
     updatePlatformButton();
     updateVietnamClock();
-    if (avatarUrl) presenceEls.avatar.src = avatarUrl;
+    if (avatarUrl && presenceEls.avatar.dataset.activeUrl !== avatarUrl) {
+      presenceEls.avatar.dataset.activeUrl = avatarUrl;
+      presenceEls.avatar.src = avatarUrl;
+    }
 
     setDiscordDecoration(discordDecorationUrls);
 
@@ -2470,7 +4132,6 @@ function connectDiscordSocket() {
   socket.onerror = () => socket.close();
 }
 fetchDiscordPresence();
-connectDiscordSocket();
 setInterval(() => { if (!document.hidden && !discordSocketReady) fetchDiscordPresence(); }, 6000);
 
 // Mobile Chrome can freeze background tabs without promptly closing sockets.
@@ -2509,29 +4170,75 @@ window.addEventListener('pageshow', event => {
 window.addEventListener('online', resumePresence);
 
 function rotateDecoration() {
-  if (document.hidden || !profileScreen.classList.contains('active')) return;
+  if (document.hidden || !isProfileActive || document.body.classList.contains('wallpaper-peek-mode')) return;
   if (presenceEls.decoration.dataset.source === 'discord') return;
   setLocalDecoration();
 }
-setInterval(rotateDecoration, 5000);
+
+function startProfileCardLoops() {
+  if (document.hidden || !isProfileActive || document.body.classList.contains('wallpaper-peek-mode')) return;
+  updateVietnamClock();
+  if (!vietnamClockTimer) vietnamClockTimer = setInterval(updateVietnamClock, 1000);
+  if (!profileTypingTimer) stepProfileNameTyping();
+  if (!decorationRotateTimer) decorationRotateTimer = setInterval(rotateDecoration, 30000);
+}
+
+function stopProfileCardLoops() {
+  if (vietnamClockTimer) { clearInterval(vietnamClockTimer); vietnamClockTimer = null; }
+  if (profileTypingTimer) { clearTimeout(profileTypingTimer); profileTypingTimer = null; }
+  if (decorationRotateTimer) { clearInterval(decorationRotateTimer); decorationRotateTimer = null; }
+}
+
+function startProfileBackgroundLoops() {
+  if (document.hidden || !isProfileActive) return;
+  startProfileCardLoops();
+  if (typeof startWallpaperTimer === 'function') startWallpaperTimer();
+}
+
+function stopProfileBackgroundLoops() {
+  stopProfileCardLoops();
+  if (typeof stopWallpaperTimer === 'function') stopWallpaperTimer();
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) stopProfileBackgroundLoops();
+  else if (isProfileActive) startProfileBackgroundLoops();
+});
 
 let isTerminalWarping = false;
-function enterConsole() {
+function enterConsole(mode = 'workspace') {
   if (isTerminalWarping || !terminalScreen.classList.contains('active')) return;
+  const exitMode = typeof mode === 'string' ? mode : 'workspace';
   document.dispatchEvent(new Event('sensei-authenticate'));
   clearTimeout(introTimer);
-  clearTimeout(terminalRenderTimer);
-  terminalRenderTimer = null;
+  if (terminalRenderRaf !== null) {
+    cancelAnimationFrame(terminalRenderRaf);
+    terminalRenderRaf = null;
+  }
+  if (scrollRafId !== null) {
+    cancelAnimationFrame(scrollRafId);
+    scrollRafId = null;
+  }
   cmdTabsState.forEach((tab) => {
     clearTimeout(tab.typeTimer);
     tab.typing = false;
   });
-  terminalBeamAnimation?.cancel();
+  kittyState.warpingOut = true;
+  if (kittyState.rafId !== null) {
+    cancelAnimationFrame(kittyState.rafId);
+    kittyState.rafId = null;
+  }
+  if (kittyCtx && kittyState.winW > 0 && kittyState.winH > 0) {
+    kittyCtx.clearRect(0, 0, kittyState.winW * kittyState.dpr, kittyState.winH * kittyState.dpr);
+  }
+  if (cmdInput) {
+    cmdInput.classList.remove('kitty-caret-active');
+  }
 
   const terminalWindow = document.querySelector('.cmd-window');
+  const terminalAura = document.querySelector('.terminal-warp-aura');
   if (terminalScreen && terminalScreen.classList.contains('active') && terminalWindow) {
     isTerminalWarping = true;
-    // Fade only: no 3D warp, animated blur, flash or forced boot-log render.
     const finish = () => {
       showScreen(profileScreen);
       isTerminalWarping = false;
@@ -2539,8 +4246,47 @@ function enterConsole() {
     if (terminalMotionPreference.matches || !terminalWindow.animate) {
       finish();
     } else {
-      const animation = terminalWindow.animate([{ opacity: 1 }, { opacity: 0 }], {
-        duration: 140, easing: 'ease-out', fill: 'forwards'
+      // Hyprland end-4 windowsOut / specialWorkspace / workspaces curves
+      let outFrames;
+      let outDuration = 240;
+      if (exitMode === 'close') {
+        // windowsOut, 1, 3, md3_accel, popin 60%
+        outFrames = [
+          { opacity: 1, transform: 'translate3d(0, 0, 0) scale3d(1, 1, 1)' },
+          { opacity: 0, transform: 'translate3d(0, 8px, 0) scale3d(0.64, 0.64, 1)' },
+        ];
+        outDuration = 220;
+      } else if (exitMode === 'minimize') {
+        // specialWorkspace, 1, 3, md3_accel, slidevert
+        outFrames = [
+          { opacity: 1, transform: 'translate3d(0, 0, 0) scale3d(1, 1, 1)' },
+          { opacity: 0, transform: 'translate3d(0, 56px, 0) scale3d(0.82, 0.82, 1)' },
+        ];
+        outDuration = 240;
+      } else if (exitMode === 'warp') {
+        outFrames = [
+          { opacity: 1, transform: 'translate3d(0, 0, 0) scale3d(1, 1, 1)' },
+          { opacity: 0, transform: 'translate3d(0, -44px, 0) scale3d(0.82, 0.82, 1)' },
+        ];
+        outDuration = 230;
+      } else {
+        // Workspace switch handoff (Workspace 1 -> Workspace 2)
+        outFrames = [
+          { opacity: 1, transform: 'translate3d(0, 0, 0) scale3d(1, 1, 1)' },
+          { opacity: 0, transform: 'translate3d(0, -32px, 0) scale3d(0.88, 0.88, 1)' },
+        ];
+        outDuration = 250;
+      }
+      if (terminalAura && terminalAura.animate) {
+        terminalAura.animate([{ opacity: 0.85 }, { opacity: 0 }], {
+          duration: outDuration,
+          easing: HYPR_EASINGS.md3Accel,
+        });
+      }
+      const animation = terminalWindow.animate(outFrames, {
+        duration: outDuration,
+        easing: HYPR_EASINGS.md3Accel,
+        fill: 'forwards',
       });
       animation.finished.then(finish, finish).finally(() => animation.cancel());
     }
@@ -2622,6 +4368,21 @@ function lerpColor(start, end, step, total) {
   return start.map((value, index) => value + (end[index] - value) * ratio);
 }
 
+function hslToRgbHex(h, s = 1, l = 0.62) {
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const hp = (h % 360) / 60;
+  const x = c * (1 - Math.abs((hp % 2) - 1));
+  let r1 = 0, g1 = 0, b1 = 0;
+  if (hp < 1) [r1, g1, b1] = [c, x, 0];
+  else if (hp < 2) [r1, g1, b1] = [x, c, 0];
+  else if (hp < 3) [r1, g1, b1] = [0, c, x];
+  else if (hp < 4) [r1, g1, b1] = [0, x, c];
+  else if (hp < 5) [r1, g1, b1] = [x, 0, c];
+  else [r1, g1, b1] = [c, 0, x];
+  const m = l - c / 2;
+  return rgbToHex([(r1 + m) * 255, (g1 + m) * 255, (b1 + m) * 255]);
+}
+
 function colorAt(index, total, effect) {
   const first = hexToRgb(colorTool.c1.value);
   const mid = hexToRgb(colorTool.c2.value);
@@ -2629,12 +4390,7 @@ function colorAt(index, total, effect) {
   if (effect === 'solid') return rgbToHex(first);
   if (effect === 'rainbow') {
     const hue = Math.round((index / Math.max(1, total)) * 300);
-    const tmp = document.createElement('span');
-    tmp.style.color = `hsl(${hue}, 100%, 62%)`;
-    document.body.appendChild(tmp);
-    const rgb = getComputedStyle(tmp).color.match(/\d+/g).slice(0, 3).map(Number);
-    tmp.remove();
-    return rgbToHex(rgb);
+    return hslToRgbHex(hue, 1, 0.62);
   }
   if (effect === 'three') {
     const half = Math.max(1, Math.floor((total - 1) / 2));
@@ -3061,7 +4817,12 @@ colorTool.copy?.addEventListener('click', async () => {
   colorTool.copy.textContent = 'Đã copy!';
   setTimeout(() => { colorTool.copy.textContent = 'Copy Unity Rich Text'; }, 1200);
 });
-buildUnityRichText();
+// Defer initial rich-text preview build until tab-colorizer is opened or browser is idle
+if (typeof requestIdleCallback === 'function') {
+  requestIdleCallback(() => buildUnityRichText(), { timeout: 2500 });
+} else {
+  setTimeout(buildUnityRichText, 1200);
+}
 
 if (window.location.search) {
   try {
@@ -3083,7 +4844,7 @@ function getTiltTarget() {
 }
 
 function updateCardPointer(event) {
-  if (event.pointerType === 'touch' || window.innerWidth <= 880 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (event.pointerType === 'touch' || window.innerWidth <= 880 || prefersReducedMotion()) return;
   const target = getTiltTarget();
   if (!target) return;
   if (activeTiltTarget && activeTiltTarget !== target) resetCardPointer();
@@ -3123,7 +4884,7 @@ function spawnPageRipple() {}
 
 if (interactiveCard) {
   document.addEventListener('pointermove', (event) => {
-    if (event.pointerType === 'touch' || window.innerWidth <= 880) return;
+    if (!isProfileActive || isCoarsePointer || event.pointerType === 'touch' || viewportW <= 880) return;
     const target = getTiltTarget();
     if (!target || !target.contains(event.target)) {
       if (activeTiltTarget) resetCardPointer();
@@ -3142,7 +4903,7 @@ if (interactiveCard) {
   }, { passive: true });
 
   document.addEventListener('pointerover', (event) => {
-    if (event.pointerType === 'touch' || window.innerWidth <= 880) return;
+    if (!isProfileActive || isCoarsePointer || event.pointerType === 'touch' || viewportW <= 880) return;
     const target = getTiltTarget();
     if (target && target.contains(event.target)) {
       activeTiltTarget = target;
@@ -3151,7 +4912,7 @@ if (interactiveCard) {
   }, { passive: true });
 
   document.addEventListener('pointerout', (event) => {
-    if (event.pointerType === 'touch' || window.innerWidth <= 880) return;
+    if (!isProfileActive || isCoarsePointer || event.pointerType === 'touch' || viewportW <= 880) return;
     const target = activeTiltTarget;
     if (target && !target.contains(event.relatedTarget)) resetCardPointer();
   }, { passive: true });
@@ -3190,6 +4951,13 @@ syncPanelPlacement();
 let widgetRevealAnimation = null;
 function setPanelState(collapsed) {
   if (!rightPanelContainer) return;
+  // A mobile tab-height animation must never survive a panel toggle.
+  for (const animation of rightPanelContainer.getAnimations()) {
+    if (animation.effect?.getKeyframes().some(frame => 'height' in frame)) animation.cancel();
+  }
+  for (const animation of interactiveCard?.getAnimations() || []) {
+    if (animation.effect?.getKeyframes().some(frame => 'height' in frame)) animation.cancel();
+  }
   const wasCollapsed = rightPanelContainer.classList.contains('collapsed');
   widgetRevealAnimation?.cancel();
   syncPanelPlacement();
@@ -3197,7 +4965,7 @@ function setPanelState(collapsed) {
   interactiveCard?.classList.toggle('collapsed', collapsed);
   panelToggleBtn?.classList.toggle('is-collapsed', collapsed);
   mobilePanelBackdrop?.classList.toggle('active', !collapsed);
-  if (wasCollapsed && !collapsed && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (wasCollapsed && !collapsed && !prefersReducedMotion()) {
     const content = rightPanelContainer.querySelector('.right-widgets-inner');
     if (content) widgetRevealAnimation = content.animate(
       [{ opacity: 0 }, { opacity: 1 }],
@@ -3307,7 +5075,7 @@ navTabBtns.forEach((btn) => {
     if (btn.classList.contains('active')) return;
     const targetContent = document.getElementById(`tab-${targetTab}`);
     if (!targetContent) return;
-    const sizeHost = window.innerWidth > 880 ? interactiveCard : rightPanelContainer;
+    const sizeHost = window.innerWidth > 880 ? null : rightPanelContainer;
     // Capture the currently drawn height before cancelling a rapid switch.
     const previousHeight = sizeHost?.getBoundingClientRect().height;
     const version = ++tabSwitchVersion;
@@ -3326,7 +5094,7 @@ navTabBtns.forEach((btn) => {
       b.classList.toggle('active', selected);
       b.setAttribute('aria-selected', String(selected));
     });
-    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const reducedMotion = prefersReducedMotion();
     try {
       if (version !== tabSwitchVersion) return;
       // Swap immediately: never wait for a fade-out or leave a blank frame.
@@ -3369,34 +5137,33 @@ navTabBtns.forEach((btn) => {
    WALLPAPER ROTATION SYSTEM (Takeshi.dev Mechanism + Web Animations API)
    ========================================================================== */
 const landscapeWallpapers = [
-  './data/background/landscape/3c4437837b9ee6b047aff16f23f8241c.jpg',
-  './data/background/landscape/56b181f305d9fd57e81178d8ea954d6e.jpg',
-  './data/background/landscape/79cbfaa6f95d927e382cbf617609ce96.jpg',
-  './data/background/landscape/9357dbe9768f763c96fbd9248e12b6d9.jpg',
-  './data/background/landscape/97da8aa7d42c3d86205425a8b5361cff.jpg',
-  './data/background/landscape/b8eaa7ff0b8584cec6381a77de745889.jpg',
-  './data/background/landscape/f382af55004fd67edf889a487b74f734.jpg',
-  './data/background/landscape/bg-kivotos-pc.jpg'
+  './data/background/landscape/bg-kivotos-pc.jpg?v=20261127-perf',
+  './data/background/landscape/3c4437837b9ee6b047aff16f23f8241c.jpg?v=20261127-perf',
+  './data/background/landscape/97da8aa7d42c3d86205425a8b5361cff.jpg?v=20261127-perf',
+  './data/background/landscape/f382af55004fd67edf889a487b74f734.webp?v=20261127-perf',
+  './data/background/landscape/9357dbe9768f763c96fbd9248e12b6d9.jpg?v=20261127-perf',
+  './data/background/landscape/56b181f305d9fd57e81178d8ea954d6e.jpg?v=20261127-perf',
+  './data/background/landscape/b8eaa7ff0b8584cec6381a77de745889.jpg?v=20261127-perf'
 ];
 
 const mobileWallpapers = [
-  './data/background/mobile/5a139fa75e904df67368aee242d0a28b.jpg',
-  './data/background/mobile/5c0a8e639369e16fc50033249a15f989.jpg',
-  './data/background/mobile/e9be2f2444c4cf92d39c16a57bb44af2.jpg',
-  './data/background/mobile/ef06f84b94f9ecc4f9d4123c95ac2dac.jpg',
-  './data/background/mobile/f8dffd41910069298a1b44e8758f7d0c.jpg',
-  './data/background/mobile/bg-kivotos-mobile.jpg'
+  './data/background/mobile/bg-kivotos-mobile.jpg?v=20261127-perf',
+  './data/background/mobile/5c0a8e639369e16fc50033249a15f989.jpg?v=20261127-perf',
+  './data/background/mobile/5e4e889806018d723ba877a5657e1835.webp?v=20261127-perf',
+  './data/background/mobile/f8dffd41910069298a1b44e8758f7d0c.jpg?v=20261127-perf',
+  './data/background/mobile/ef06f84b94f9ecc4f9d4123c95ac2dac.jpg?v=20261127-perf',
+  './data/background/mobile/e9be2f2444c4cf92d39c16a57bb44af2.jpg?v=20261127-perf'
 ];
 
 const backgroundMobileMql = window.matchMedia('(max-width: 760px)');
 const backgroundPortraitMql = window.matchMedia('(orientation: portrait)');
-const backgroundReducedMotionMql = window.matchMedia('(prefers-reduced-motion: reduce)');
+const backgroundReducedMotionMql = { get matches() { return prefersReducedMotion(); } };
 
 function isMobileWallpaperMode() {
   return Boolean(backgroundMobileMql.matches || backgroundPortraitMql.matches);
 }
 
-let currentWallpaperIndex = -1;
+let currentWallpaperIndex = 0;
 let currentWallpaperPoolIsMobile = isMobileWallpaperMode();
 let wallpaperRotateTimer = null;
 let wallpaperPreload = null;
@@ -3421,61 +5188,240 @@ function prepareBackgroundImage(url) {
   return ready;
 }
 
-async function triggerWallpaperRotation(force = false) {
+function updatePeekWallpaperCounter() {
+  const counterEl = document.getElementById('peekBgCounter');
+  if (!counterEl) return;
+  const pool = isMobileWallpaperMode() ? mobileWallpapers : landscapeWallpapers;
+  if (!pool?.length) return;
+  const displayIdx = ((currentWallpaperIndex >= 0 ? currentWallpaperIndex : 0) % pool.length) + 1;
+  counterEl.textContent = `${displayIdx}/${pool.length}`;
+}
+
+async function triggerWallpaperRotation(force = false, step = 1) {
   if (backgroundBusy || (document.hidden && !force)) return;
   if (!force && !profileScreen.classList.contains('active')) return;
   const isMobile = isMobileWallpaperMode();
   const pool = isMobile ? mobileWallpapers : landscapeWallpapers;
   if (!pool?.length) return;
   const version = wallpaperViewportVersion;
-  const firstIndex = (currentWallpaperIndex + 1) % pool.length;
+  const baseIdx = currentWallpaperIndex >= 0 ? currentWallpaperIndex : 0;
+  const dir = step < 0 ? -1 : 1;
+  const firstIndex = (baseIdx + dir + pool.length) % pool.length;
   const backgroundNextEl = document.getElementById('background-next');
   backgroundBusy = true;
   let transition = null;
   try {
     for (let offset = 0; offset < pool.length; offset += 1) {
-      const index = (firstIndex + offset) % pool.length;
+      const index = (firstIndex + offset * dir + pool.length * 2) % pool.length;
       const image = await prepareBackgroundImage(pool[index]);
       if (version !== wallpaperViewportVersion) return;
       if (document.hidden && !force) return;
       if (!image) continue;
       const bgCssValue = `url('${pool[index]}')`;
       if (backgroundNextEl && !backgroundReducedMotionMql.matches) {
-        backgroundNextEl.style.backgroundImage = `var(--background-shade), ${bgCssValue}`;
-        // Animate only the reveal mask, never the image's width or scale.
-        transition = backgroundNextEl.animate([
-          { opacity: 1, clipPath: 'inset(0 100% 0 0)' },
-          { opacity: 1, clipPath: 'inset(0 0% 0 0)' }
-        ], { duration: 1400, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' });
+        backgroundNextEl.style.willChange = 'opacity';
+        backgroundNextEl.style.backgroundImage = bgCssValue;
+        // Pure GPU opacity crossfade everywhere (zero full-viewport clip-path mask raster spikes)
+        transition = backgroundNextEl.animate(
+          [{ opacity: 0 }, { opacity: 1 }],
+          { duration: 850, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' }
+        );
         await transition.finished;
       }
       if (version !== wallpaperViewportVersion) return;
       document.body.style.setProperty('--background-current', bgCssValue);
+      if (backgroundNextEl) {
+        backgroundNextEl.style.opacity = '0';
+        backgroundNextEl.style.backgroundImage = 'none';
+      }
+      wallpaperPreload = null;
       currentWallpaperIndex = index;
-      if (!document.hidden) void prepareBackgroundImage(pool[(index + 1) % pool.length]);
+      updatePeekWallpaperCounter();
       return;
     }
   } catch (error) {
     console.warn('Wallpaper transition error:', error);
   } finally {
     transition?.cancel();
+    if (backgroundNextEl) backgroundNextEl.style.willChange = '';
     backgroundBusy = false;
     if (wallpaperViewportPending) {
       wallpaperViewportPending = false;
-      void triggerWallpaperRotation(true);
+      void triggerWallpaperRotation(true, 1);
     }
   }
 }
 
-function initWallpaperRotation() {
-  if (wallpaperRotateTimer) clearInterval(wallpaperRotateTimer);
+function startWallpaperTimer() {
+  if (wallpaperRotateTimer) return;
   wallpaperRotateTimer = setInterval(() => {
-    triggerWallpaperRotation(false);
-  }, 10000);
+    triggerWallpaperRotation(false, 1);
+  }, 35000);
+}
 
-  setTimeout(() => {
-    triggerWallpaperRotation(false);
-  }, 5000);
+function stopWallpaperTimer() {
+  if (wallpaperRotateTimer) {
+    clearInterval(wallpaperRotateTimer);
+    wallpaperRotateTimer = null;
+  }
+}
+
+function restartWallpaperTimer() {
+  stopWallpaperTimer();
+  if (profileScreen?.classList.contains('active')) startWallpaperTimer();
+}
+
+function initWallpaperPeekMode() {
+  const peekBtn = document.getElementById('wallpaperPeekBtn');
+  const peekBar = document.getElementById('wallpaper-peek-bar');
+  const peekExitBtn = document.getElementById('peekExitBtn');
+  const peekPrevBtn = document.getElementById('peekPrevBgBtn');
+  const peekNextBtn = document.getElementById('peekNextBgBtn');
+  const peekToggleMusicBtn = document.getElementById('peekToggleMusicBtn');
+  if (!peekBtn || !peekBar) return;
+
+  let peekAnimTimer = null;
+  let pendingToggleRaf = 0;
+
+  const promotePeekLayers = () => {
+    document.body.classList.add('wallpaper-peek-animating');
+    clearTimeout(peekAnimTimer);
+    peekAnimTimer = setTimeout(() => {
+      document.body.classList.remove('wallpaper-peek-animating');
+    }, 420);
+  };
+
+  const setPeekMode = (enabled) => {
+    const nextState = Boolean(enabled);
+    const currentState = document.body.classList.contains('wallpaper-peek-mode');
+    if (nextState === currentState) return;
+
+    promotePeekLayers();
+    if (pendingToggleRaf) cancelAnimationFrame(pendingToggleRaf);
+
+    if (nextState) {
+      // Close mobile drawer cleanly before hiding UI
+      const closeBtn = document.getElementById('closeMobilePanelBtn');
+      const rightPanel = document.getElementById('rightPanelContainer');
+      if (rightPanel && !rightPanel.classList.contains('collapsed') && closeBtn) {
+        closeBtn.click();
+      }
+      updatePeekWallpaperCounter();
+    }
+
+    // Apply class toggle on next animation frame so GPU layers are already promoted (0-jank frame 0)
+    pendingToggleRaf = requestAnimationFrame(() => {
+      pendingToggleRaf = 0;
+      document.body.classList.toggle('wallpaper-peek-mode', nextState);
+      peekBar.setAttribute('aria-hidden', nextState ? 'false' : 'true');
+      if (nextState) {
+        stopProfileCardLoops();
+      } else {
+        document.body.classList.remove('wallpaper-peek-hide-music');
+        if (peekToggleMusicBtn) peekToggleMusicBtn.classList.remove('is-active');
+        startProfileCardLoops();
+      }
+    });
+  };
+
+  // Pre-promote GPU layers on pointerdown (~60-90ms before click) for instant zero-lag first frame
+  peekBtn.addEventListener('pointerdown', promotePeekLayers, { passive: true });
+  peekExitBtn?.addEventListener('pointerdown', promotePeekLayers, { passive: true });
+  peekToggleMusicBtn?.addEventListener('pointerdown', promotePeekLayers, { passive: true });
+  profileScreen?.addEventListener('pointerdown', (e) => {
+    if (!document.body.classList.contains('wallpaper-peek-mode')) return;
+    if (e.target.closest('#wallpaper-peek-bar, .music-dock')) return;
+    promotePeekLayers();
+  }, { passive: true });
+
+  peekBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setPeekMode(true);
+  });
+
+  peekExitBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setPeekMode(false);
+  });
+
+  peekPrevBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    restartWallpaperTimer();
+    void triggerWallpaperRotation(true, -1);
+  });
+
+  peekNextBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    restartWallpaperTimer();
+    void triggerWallpaperRotation(true, 1);
+  });
+
+  peekToggleMusicBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    promotePeekLayers();
+    requestAnimationFrame(() => {
+      const hidden = document.body.classList.toggle('wallpaper-peek-hide-music');
+      peekToggleMusicBtn.classList.toggle('is-active', hidden);
+    });
+  });
+
+  // Tap empty background in Peek Mode to restore UI cleanly
+  let touchStartX = 0;
+  let touchStartY = 0;
+  let swipedInPeek = false;
+
+  profileScreen?.addEventListener('touchstart', (e) => {
+    if (!document.body.classList.contains('wallpaper-peek-mode')) return;
+    if (e.target.closest('#wallpaper-peek-bar, .music-dock')) return;
+    const t = e.touches?.[0];
+    if (!t) return;
+    touchStartX = t.clientX;
+    touchStartY = t.clientY;
+    swipedInPeek = false;
+  }, { passive: true });
+
+  profileScreen?.addEventListener('touchend', (e) => {
+    if (!document.body.classList.contains('wallpaper-peek-mode')) return;
+    if (e.target.closest('#wallpaper-peek-bar, .music-dock')) return;
+    const t = e.changedTouches?.[0];
+    if (!t) return;
+    const dx = t.clientX - touchStartX;
+    const dy = t.clientY - touchStartY;
+    if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      swipedInPeek = true;
+      restartWallpaperTimer();
+      void triggerWallpaperRotation(true, dx < 0 ? 1 : -1);
+    }
+  }, { passive: true });
+
+  profileScreen?.addEventListener('click', (e) => {
+    if (!document.body.classList.contains('wallpaper-peek-mode')) return;
+    if (swipedInPeek) {
+      swipedInPeek = false;
+      return;
+    }
+    if (e.target.closest('#wallpaper-peek-bar, .music-dock, .profile-console')) return;
+    setPeekMode(false);
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && document.body.classList.contains('wallpaper-peek-mode')) {
+      setPeekMode(false);
+    }
+  });
+
+  // Auto-exit peek mode if navigating away from profile screen
+  if (profileScreen && typeof MutationObserver !== 'undefined') {
+    new MutationObserver(() => {
+      if (!profileScreen.classList.contains('active') && document.body.classList.contains('wallpaper-peek-mode')) {
+        setPeekMode(false);
+      }
+    }).observe(profileScreen, { attributes: true, attributeFilter: ['class'] });
+  }
+}
+
+function initWallpaperRotation() {
+  if (isProfileActive) startWallpaperTimer();
 
   const onViewportOrOrientationChange = () => {
     const isMobile = isMobileWallpaperMode();
@@ -3484,14 +5430,15 @@ function initWallpaperRotation() {
       currentWallpaperIndex = -1;
       wallpaperViewportVersion += 1;
       if (backgroundBusy) wallpaperViewportPending = true;
-      else void triggerWallpaperRotation(true);
+      else void triggerWallpaperRotation(true, 1);
     }
+    updatePeekWallpaperCounter();
   };
 
   backgroundMobileMql.addEventListener('change', onViewportOrOrientationChange);
   backgroundPortraitMql.addEventListener('change', onViewportOrOrientationChange);
-  const pool = currentWallpaperPoolIsMobile ? mobileWallpapers : landscapeWallpapers;
-  if (pool.length) void prepareBackgroundImage(pool[0]);
+  updatePeekWallpaperCounter();
+  initWallpaperPeekMode();
 }
 
 if (document.readyState === 'loading') {
@@ -3668,7 +5615,7 @@ if (document.readyState === 'loading') {
     if (artistEl) artistEl.textContent = track.artist || '';
     if (coverEl) coverEl.src = track.cover || '/data/preview.jpg';
     seek.value = '0';
-    if (seekFill) seekFill.style.width = '0%';
+    if (seekFill) seekFill.style.transform = 'scaleX(0)';
     elapsed.textContent = '0:00';
     length.textContent = '--:--';
   }
@@ -3686,95 +5633,20 @@ if (document.readyState === 'loading') {
     toggle.setAttribute('aria-pressed', String(isPlaying));
   }
 
-  let musicContext = null;
-  let musicAnalyser = null;
-  let spectrumFrame = null;
-  const spectrumBars = [...document.querySelectorAll('#music-equalizer .eq-bar')];
-  const spectrumData = new Uint8Array(128);
-  function prepareMusicSpectrum() {
-    try {
-      if (!musicContext) {
-        const Context = window.AudioContext || window.webkitAudioContext;
-        if (!Context) return;
-        musicContext = new Context();
-        const source = musicContext.createMediaElementSource(audio);
-        musicAnalyser = musicContext.createAnalyser();
-        musicAnalyser.fftSize = 256;
-        musicAnalyser.smoothingTimeConstant = 0.75;
-        source.connect(musicAnalyser);
-        musicAnalyser.connect(musicContext.destination);
-      }
-      if (musicContext.state === 'suspended' || musicContext.state === 'interrupted') {
-        void musicContext.resume().then(startMusicSpectrum).catch(() => {});
-      }
-      startMusicSpectrum();
-    } catch (_) { /* Keep native playback if Web Audio is unavailable. */ }
-  }
-  function drawMusicSpectrum(now = 0) {
-    spectrumFrame = null;
-    if (audio.paused || document.hidden || !musicAnalyser) {
-      spectrumBars.forEach(bar => { bar.style.transform = 'scaleY(0.08)'; });
-      return;
-    }
-    // At most 30 updates/sec, and no work when the equalizer is CSS-hidden.
-    if (now - drawMusicSpectrum.lastTime >= 33 && spectrumBars[0]?.getClientRects().length) {
-      drawMusicSpectrum.lastTime = now;
-      musicAnalyser.getByteFrequencyData(spectrumData);
-      spectrumBars.forEach((bar, index) => {
-        const start = [1, 4, 10, 24, 52][index] || 1;
-        const end = [4, 10, 24, 52, 100][index] || 128;
-        let energy = 0;
-        for (let bin = start; bin < end; bin++) energy += spectrumData[bin];
-        bar.style.transform = `scaleY(${Math.max(0.08, energy / ((end - start) * 255))})`;
-      });
-    }
-    spectrumFrame = requestAnimationFrame(drawMusicSpectrum);
-  }
-  drawMusicSpectrum.lastTime = -Infinity;
-  function startMusicSpectrum() {
-    if (spectrumFrame === null) spectrumFrame = requestAnimationFrame(drawMusicSpectrum);
-  }
-  audio.addEventListener('playing', startMusicSpectrum);
-  audio.addEventListener('pause', () => {
-    cancelAnimationFrame(spectrumFrame);
-    spectrumFrame = null;
-    spectrumBars.forEach(bar => { bar.style.transform = 'scaleY(0.08)'; });
-  });
-
+  // Native hardware-offloaded <audio> playback (zero AudioContext DSP thread / 30fps JS FFT overhead;
+  // equalizer bars animate cleanly on GPU compositor via CSS when .music-dock.playing).
   async function play() {
     if (!authenticated) return;
     if (document.hidden) {
       resumeMusicOnVisible = !userPaused;
       return;
     }
-    // Resume Web Audio during the click's activation, before awaiting network.
-    prepareMusicSpectrum();
-    const contextReady = musicContext && musicContext.state !== 'running'
-      ? musicContext.resume()
-      : Promise.resolve();
-    // Handle rejection immediately, even while the initial playlist is loading.
-    contextReady.catch(() => {});
     userPaused = false;
     isFadingOutToPause = false;
     const operation = ++musicOperation;
     cancelMusicFade();
     try {
       await initialMusicPlaylist;
-      if (document.hidden || userPaused || operation !== musicOperation) return;
-      if (musicContext) {
-        let resumeTimeout;
-        try {
-          await Promise.race([
-            contextReady,
-            new Promise((_, reject) => {
-              resumeTimeout = setTimeout(() => reject(new Error('AudioContext resume timeout')), 3000);
-            })
-          ]);
-          if (musicContext.state !== 'running') throw new Error('Audio output unavailable');
-        } finally {
-          clearTimeout(resumeTimeout);
-        }
-      }
       if (document.hidden || userPaused || operation !== musicOperation) return;
       if (audio.paused) {
         audio.volume = 0;
@@ -3811,6 +5683,7 @@ if (document.readyState === 'loading') {
 
   document.addEventListener('sensei-authenticate', () => {
     authenticated = true;
+    // Start inside user gesture so desktop & mobile Safari allow immediate playback with smooth fade-in
     if (!userPaused) void play();
   }, { once: true });
 
@@ -3851,17 +5724,6 @@ if (document.readyState === 'loading') {
   audio.addEventListener('pause', clearSystemMedia);
 
   function resumeMusic() {
-    if (!document.hidden && authenticated && !userPaused && !audio.paused) {
-      // The element may keep advancing while its Web Audio output is suspended.
-      if (musicContext && musicContext.state !== 'running') {
-        resumeMusicOnVisible = false;
-        audio.pause();
-        audio.volume = 0;
-        void play();
-        return;
-      }
-      prepareMusicSpectrum();
-    }
     if (!document.hidden && resumeMusicOnVisible && authenticated && !userPaused) {
       resumeMusicOnVisible = false;
       void play();
@@ -3906,23 +5768,14 @@ if (document.readyState === 'loading') {
         targetMusicVolume = lastVolume > 0 ? lastVolume : 0.5;
       }
       syncVolumeUI();
-      // Unmuting is a user gesture: resume the output as well as restoring the
-      // selected volume. Some browsers suspend a silent Web Audio graph.
       const selectedVolume = targetMusicVolume;
       const operation = musicOperation;
-      if (selectedVolume > 0) {
-        prepareMusicSpectrum();
-        if (musicContext && musicContext.state !== 'running') {
-          try { await musicContext.resume(); } catch (_) { return; }
-        }
-      }
       if (operation !== musicOperation || targetMusicVolume !== selectedVolume) return;
       // Do not cancel the fade that finishes a track change or manual pause.
       // play() reads the latest selected volume when the new source is ready.
       if (!audio.paused && !userPaused && !isChangingTrack && !isFadingOutToPause) {
         audio.muted = false;
         void fadeMusicTo(selectedVolume);
-        startMusicSpectrum();
       }
     });
   }
@@ -3940,18 +5793,36 @@ if (document.readyState === 'loading') {
   window.addEventListener('pointercancel', finishMusicSeek);
   window.addEventListener('blur', finishMusicSeek);
 
+  let lastElapsedText = '';
+  let lastLengthText = '';
+  let lastSeekStep = -1;
   function syncTime() {
     // Rendering progress must never start/cancel a playback fade. Old-source
     // timeupdate events can arrive while a new source is being loaded.
-    if (document.hidden) return;
+    if (document.hidden || document.body.classList.contains('wallpaper-peek-hide-music')) return;
     const profScreen = document.getElementById('profile-screen');
     if (profScreen && !profScreen.classList.contains('active')) return;
-    elapsed.textContent = time(audio.currentTime);
-    length.textContent = time(audio.duration);
+    const nextElapsed = time(audio.currentTime);
+    const nextLength = time(audio.duration);
+    const elapsedChanged = nextElapsed !== lastElapsedText;
+    const lengthChanged = nextLength !== lastLengthText;
+    if (!elapsedChanged && !lengthChanged) return;
+    if (elapsedChanged) {
+      lastElapsedText = nextElapsed;
+      elapsed.textContent = nextElapsed;
+    }
+    if (lengthChanged) {
+      lastLengthText = nextLength;
+      length.textContent = nextLength;
+    }
     const pct = Number.isFinite(audio.duration) && audio.duration > 0 ? (audio.currentTime / audio.duration * 100) : 0;
     if (!seekingMusic) {
-      seek.value = String(pct);
-      if (seekFill) seekFill.style.width = `${pct}%`;
+      const step = Math.round(pct * 2) / 2;
+      if (step !== lastSeekStep) {
+        lastSeekStep = step;
+        seek.value = String(step);
+      }
+      if (seekFill) seekFill.style.transform = `scaleX(${Math.max(0, Math.min(1, pct / 100)).toFixed(4)})`;
     }
   }
 
@@ -3963,7 +5834,8 @@ if (document.readyState === 'loading') {
       }
       const pct = Number(seek.value);
       audio.currentTime = pct / 100 * audio.duration;
-      if (seekFill) seekFill.style.width = `${pct}%`;
+      lastSeekStep = pct;
+      if (seekFill) seekFill.style.transform = `scaleX(${Math.max(0, Math.min(1, pct / 100)).toFixed(4)})`;
     }
   });
 
