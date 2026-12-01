@@ -3,12 +3,12 @@
 
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <script>
     // Briefly reset a restored pinch scale on a new page load, then allow zoom.
     (() => {
       const viewport = document.querySelector('meta[name="viewport"]');
-      const normalViewport = 'width=device-width, initial-scale=1.0';
+      const normalViewport = 'width=device-width, initial-scale=1.0, viewport-fit=cover';
       viewport.content = normalViewport + ', minimum-scale=1.0, maximum-scale=1.0';
       const allowZoom = () => {
         window.setTimeout(() => { viewport.content = normalViewport; }, 150);
@@ -98,7 +98,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600;700&display=swap"
     rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261127-perf-v18" />
+  <link rel="stylesheet" href="styles.css?v=20261201-stable" />
 
 </head>
 
@@ -707,28 +707,28 @@
       </section>
       <!-- Mobile Panel Backdrop -->
       <div id="mobilePanelBackdrop" class="mobile-panel-backdrop"></div>
-
-      <!-- Lobby Wallpaper Peek Floating Control Bar -->
-      <div id="wallpaper-peek-bar" class="wallpaper-peek-bar" role="toolbar" aria-label="Chế độ ngắm hình nền" aria-hidden="true">
-        <span id="peekBgCounter" class="peek-bg-counter">1/6</span>
-        <button id="peekPrevBgBtn" class="peek-bar-btn" type="button" aria-label="Hình nền trước" title="Hình nền trước">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
-        </button>
-        <button id="peekNextBgBtn" class="peek-bar-btn" type="button" aria-label="Hình nền kế tiếp" title="Hình nền kế tiếp">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
-        </button>
-        <button id="peekToggleMusicBtn" class="peek-bar-btn" type="button" aria-label="Ẩn/Hiện thanh nhạc" title="Ẩn / Hiện thanh nhạc">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-        </button>
-        <button id="peekExitBtn" class="peek-bar-btn peek-exit-btn" type="button" aria-label="Hiện lại giao diện" title="Hiện lại giao diện">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-10-8-10-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 10 8 10 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
-          <span>Hiện UI</span>
-        </button>
-      </div>
     </section>
   </main>
 
-  <script src="script.js?v=20261127-perf-v18"></script>
+  <!-- Lobby Wallpaper Peek Floating Control Bar (direct body child so viewport fixed positioning & z-index never clip behind L2D stage) -->
+  <div id="wallpaper-peek-bar" class="wallpaper-peek-bar" role="toolbar" aria-label="Chế độ ngắm hình nền" aria-hidden="true">
+    <span id="peekBgCounter" class="peek-bg-counter">1/6</span>
+    <button id="peekPrevBgBtn" class="peek-bar-btn" type="button" aria-label="Hình nền trước" title="Hình nền trước">
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+    </button>
+    <button id="peekNextBgBtn" class="peek-bar-btn" type="button" aria-label="Hình nền kế tiếp" title="Hình nền kế tiếp">
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+    </button>
+    <button id="peekToggleMusicBtn" class="peek-bar-btn" type="button" aria-label="Ẩn/Hiện thanh nhạc" title="Ẩn / Hiện thanh nhạc">
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+    </button>
+    <button id="peekExitBtn" class="peek-bar-btn peek-exit-btn" type="button" aria-label="Hiện lại giao diện" title="Hiện lại giao diện">
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-10-8-10-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 10 8 10 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+      <span>Hiện UI</span>
+    </button>
+  </div>
+
+  <script src="script.js?v=20261201-wallpaper-20s-v49"></script>
 </body>
 
 </html>

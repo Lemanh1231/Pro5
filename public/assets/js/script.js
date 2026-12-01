@@ -173,6 +173,12 @@ const cmdTabsState = [
 ];
 
 function getPromptText(tab) {
+  if (tab?.planaChatMode) {
+    if (tab.planaOwner) {
+      return viewportW <= 480 ? 'leman@plana:~$' : 'leman@plana-root:~$';
+    }
+    return viewportW <= 480 ? 'sensei@plana:~$' : 'sensei@plana-link:~$';
+  }
   const cwd = tab?.cwd || '/schale/sensei';
   let rel = cwd;
   if (cwd === '/schale/sensei') {
@@ -235,6 +241,11 @@ function escapeCmdHtml(value) {
     "'": '&#39;',
   }[character]));
 }
+
+/* ==========================================================================
+   P.L.A.N.A CHANNEL ENDPOINT
+   ========================================================================== */
+const PLANA_CHANNEL_ENDPOINT = '/api/plana-chat';
 
 const VALID_SHELL_COMMANDS = [
   './shittim-auth.shc', 'shittim-auth.shc', './shittim-auth', 'shittim-auth', './shittim-init',
@@ -406,6 +417,14 @@ function formatTerminalLine(line) {
   }
   if (/^&gt;&gt;\s*(PRESS|TOUCH|CLICK|Gõ)/i.test(safeLine) || /&gt;&gt;\s*(PRESS ENTER|TOUCH SCREEN|CLICK)/i.test(safeLine)) {
     return `<span class="tag-touch-prompt">${safeLine}</span>`;
+  }
+  if (/^\s*\[PLANA(?:\s*\/\/[^\]]*)?\]/.test(line)) {
+    return safeLine.replace(/^(\s*)(\[PLANA(?:\s*\/\/[^\]]*)?\])(.*)$/, '$1<span class="tag-plana-msg">$2</span><span class="cmd-plana-reply">$3</span>');
+  }
+  const planaPromptMatch = safeLine.match(/^(\s*(?:sensei|leman)@(?:plana-link|plana-root|plana):[^$]*\$)(\s*)(.*)$/);
+  if (planaPromptMatch) {
+    const [, pPart, sPart, msgPart] = planaPromptMatch;
+    return `<span class="cmd-plana-prompt">${pPart}</span>${sPart}<span class="cmd-plana-user-msg">${msgPart}</span>`;
   }
   const promptMatch = safeLine.match(/^(\s*sensei@(?:shittim-chest|chest):[^$]*\$)(\s*)(.*)$/);
   if (promptMatch) {
@@ -1087,9 +1106,12 @@ function renderCmdBody(immediate = false) {
       lastRenderedPromptStr = nextPrompt;
       cmdPromptUserEl.textContent = nextPrompt;
     }
+    cmdPromptUserEl.classList.toggle('plana-mode', Boolean(tab?.planaChatMode));
   }
   if (cmdInput) {
-    const wantPlaceholder = 'Nhập lệnh (vd: help)...';
+    const wantPlaceholder = tab?.planaChatMode
+      ? (tab.planaPending ? 'Đang nhận tín hiệu... (Esc hoặc Ctrl+C để dừng)' : 'Nhắn cho Plana... (/exit để thoát)')
+      : 'Nhập lệnh (vd: help)...';
     if (cmdInput.placeholder !== wantPlaceholder) {
       cmdInput.placeholder = wantPlaceholder;
     }
@@ -1433,11 +1455,27 @@ function typeTextForTab(tab, text, _speed = 14, onDone = () => {}) {
   step();
 }
 
+let bootSecretBuffer = '';
+let bootSecretLastKeyTime = 0;
+
 enterButton.addEventListener('click', () => enterConsole('workspace'));
 document.addEventListener('keydown', (event) => {
   if (!isTerminalActive || document.activeElement === cmdInput) return;
   if (event.key === 'Enter') {
     enterConsole('workspace');
+    return;
+  }
+  // Secret Easter Egg on Intro Boot screen: typing `plana.shc` (or legacy `plana.exe`) unlocks Plana Neural Link!
+  if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    const now = performance.now();
+    if (now - bootSecretLastKeyTime > 4000) bootSecretBuffer = '';
+    bootSecretLastKeyTime = now;
+    bootSecretBuffer = (bootSecretBuffer + event.key.toLowerCase()).slice(-12);
+    if (bootSecretBuffer.endsWith('plana.shc') || bootSecretBuffer.endsWith('plana.exe')) {
+      bootSecretBuffer = '';
+      event.preventDefault();
+      openSecretPlanaTab();
+    }
   }
 });
 
@@ -1545,7 +1583,7 @@ const vfs = {
         title: 'HỒ SƠ: A.R.O.N.A // MAIN-OS',
         shortTitle: 'A.R.O.N.A // OS',
         rows: [
-          ['Trực thuộc', 'Hòm Shittim (Lõi Điều Hành)'],
+          ['Trực thuộc', 'Shittim Chest (Lõi Điều Hành)'],
           ['Giao thức', 'Khóa Tháp Sanctum Tầng Cao'],
           ['Halo', 'Vòng sáng xanh thiên thanh 🍓'],
           ['Vai trò', 'Điều phối hệ thống & Tuyển dụng'],
@@ -1557,7 +1595,7 @@ const vfs = {
         title: 'HỒ SƠ: P.L.A.N.A // AUX-OS',
         shortTitle: 'P.L.A.N.A // OS',
         rows: [
-          ['Trực thuộc', 'Hòm Shittim (Lõi Phụ Trợ)'],
+          ['Trực thuộc', 'Shittim Chest (Lõi Phụ Trợ)'],
           ['Giao thức', 'Giải mã Perez-Uzzah Tối Mật'],
           ['Halo', 'Vòng sáng tím hoa cà trầm tĩnh 💜'],
           ['Vai trò', 'Tường lửa lượng tử & Hộ vệ sinh trắc'],
@@ -1734,7 +1772,7 @@ const vfs = {
           ['Điều 1', 'Sensei nắm quyền ngoại trị độc lập trên toàn bộ học khu Kivotos.'],
           ['Điều 2', 'Được phép điều động học sinh liên trường khi có sự cố Sanctum.'],
           ['Điều 3', 'Mọi phiên kết nối chạy trên máy ảo cô lập Sanctum-VM (Perez-Uzzah).'],
-          ['Điều 4', 'Hòm Shittim chỉ mở khóa bằng sinh trắc trực tiếp của Sensei.'],
+          ['Điều 4', 'Shittim Chest chỉ mở khóa bằng sinh trắc trực tiếp của Sensei.'],
         ],
       }),
       'sanctum_vm_spec.txt': cardFile({
@@ -1825,7 +1863,7 @@ const vfs = {
         rows: [
           ['Chủ sở hữu', 'SENSEI (Cố vấn Liên bang Schale)'],
           ['Định danh', 'SCHALE-ROOT-7777-OMEGA'],
-          ['Trạng thái', 'NIÊM PHONG TRONG HÒM SHITTIM'],
+          ['Trạng thái', 'NIÊM PHONG TRONG SHITTIM CHEST'],
           ['Cảnh báo', 'Chỉ kích hoạt khi học sinh gặp nguy hiểm. Plana đang giám sát khóa.'],
         ],
       }),
@@ -2233,6 +2271,14 @@ function closeCmdTab(tabId) {
     if (freshIndex !== -1) {
       const closingTab = cmdTabsState[freshIndex];
       if (closingTab.typeTimer) clearTimeout(closingTab.typeTimer);
+      if (closingTab.planaAbort) {
+        try { closingTab.planaAbort.abort(); } catch (_) {}
+        closingTab.planaAbort = null;
+      }
+      closingTab.planaLastReply = '';
+      closingTab.planaSession = '';
+      closingTab.planaToken = '';
+      closingTab.planaCrypto = null;
       closingTab.log = '';
       cmdTabsState.splice(freshIndex, 1);
       if (activeTabId === tabId) {
@@ -2257,13 +2303,35 @@ function closeCmdTab(tabId) {
   }, terminalMotionPreference.matches ? 0 : 190);
 }
 
+const KNOWN_WEB_TLDS = new Set([
+  'com', 'net', 'org', 'io', 'dev', 'app', 'click', 'gg', 'vn', 'edu', 'gov',
+  'co', 'me', 'ai', 'xyz', 'tv', 'jp', 'kr', 'uk', 'de', 'fr', 'info', 'biz',
+  'site', 'online', 'tech', 'cloud', 'pro', 'live', 'page', 'link', 'wiki',
+  'moe', 'cat', 'id', 'top', 'shop', 'store', 'blog', 'news', 'cc', 'to',
+]);
+
 function normalizeUrl(value) {
   const trimmed = (value || '').trim();
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  if (/\.(shc|exe|txt|md|key|sh|log|json|conf|cfg|ini|py|js)$/i.test(trimmed)) return '';
+  if (!trimmed || /\s/.test(trimmed)) return '';
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? trimmed : '';
+    } catch {
+      return '';
+    }
+  }
+  if (trimmed.startsWith('.') || trimmed.startsWith('/')) return '';
   if (VALID_SHELL_COMMANDS.includes(trimmed.toLowerCase())) return '';
-  if (/^[\w-]+(\.[\w-]+)+\/?$/.test(trimmed)) return `https://${trimmed}`;
-  return '';
+  // Never hijack shell binary typos (e.g. plana.sbc, plana.shx, plana.ai, profile.pro, arona.me)
+  if (/^(?:plana|arona|profile|sanctum-vm|shittim-auth)\.[a-z0-9_-]+$/i.test(trimmed)) return '';
+  const m = /^([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+)(\/[^\s]*)?$/i.exec(trimmed);
+  if (!m) return '';
+  const host = m[1].toLowerCase();
+  const labels = host.split('.');
+  const tld = labels[labels.length - 1];
+  if (!KNOWN_WEB_TLDS.has(tld) || labels.every((l) => /^\d+$/.test(l))) return '';
+  return `https://${trimmed}`;
 }
 
 function getDailyStudentTasklist() {
@@ -2483,13 +2551,13 @@ function getDailyStudentTasklist() {
       acts: [
         'Vừa uống sữa dâu vừa vẽ chân dung tặng Sensei 🍓',
         'Hứa với Sensei lần roll tới nhất định ra 3★ tím',
-        'Ngủ nướng trong Hòm Shittim chờ Sensei đánh thức',
+        'Ngủ nướng trong Shittim Chest chờ Sensei đánh thức',
         'Tập nhảy vũ đạo bài hát chủ đề Kivotos'
       ],
       shortActs: [
         'Uống sữa dâu vẽ tranh Sensei 🍓',
         'Hứa lần roll tới ra 3★ tím',
-        'Ngủ nướng trong Hòm Shittim',
+        'Ngủ nướng trong Shittim Chest',
         'Tập nhảy vũ đạo Kivotos'
       ]
     },
@@ -2818,6 +2886,9 @@ function fakeCommand(command, tab) {
             lines.push(`-rw-r--r-- 1.0K ${name}`);
           }
         }
+        if (isAll && targetDir === '/schale/sensei') {
+          lines.push('-rwx------ 4.0K plana.shc');
+        }
         return lines.join('\n');
       }
       const lines = [
@@ -2833,6 +2904,9 @@ function fakeCommand(command, tab) {
         } else {
           lines.push(`-rw-r--r-- 1 sensei schale 1024 Nov 24 08:00 ${name}`);
         }
+      }
+      if (isAll && targetDir === '/schale/sensei') {
+        lines.push('-rwx------ 1 plana  schale 4096 Nov 25 00:00 plana.shc');
       }
       return lines.join('\n');
     }
@@ -3160,11 +3234,14 @@ const cmdBodyEl = document.querySelector('.cmd-body');
 
 function toggleMaximizeWindow() {
   if (!cmdWindowEl || !cmdCtrlMax) return;
+  terminalAnimations.get(cmdWindowEl)?.cancel();
+  cmdWindowEl.style.transformOrigin = '';
+  cmdWindowEl.style.willChange = '';
+
   const firstRect = cmdWindowEl.getBoundingClientRect();
   const isMax = cmdWindowEl.classList.toggle('maximized');
   cmdCtrlMax.textContent = isMax ? '❐' : '□';
   cmdCtrlMax.title = isMax ? 'Khôi phục kích thước' : 'Phóng to';
-  syncKittyCanvasSize();
 
   if (!terminalMotionPreference.matches && cmdWindowEl.animate) {
     const lastRect = cmdWindowEl.getBoundingClientRect();
@@ -3172,17 +3249,33 @@ function toggleMaximizeWindow() {
     const dy = firstRect.top - lastRect.top;
     const sx = firstRect.width / (lastRect.width || 1);
     const sy = firstRect.height / (lastRect.height || 1);
-    const anim = animateTerminalElement(
-      cmdWindowEl,
-      [
-        { transformOrigin: 'top left', transform: `translate3d(${dx}px, ${dy}px, 0) scale3d(${sx}, ${sy}, 1)` },
-        { transformOrigin: 'top left', transform: 'translate3d(0, 0, 0) scale3d(1, 1, 1)' },
-      ],
-      360,
-      HYPR_EASINGS.md3Decel
-    );
-    anim?.finished?.then(() => wakeKittyCursor(true), () => {});
+    if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5 || Math.abs(sx - 1) > 0.01 || Math.abs(sy - 1) > 0.01) {
+      cmdWindowEl.style.transformOrigin = 'top left';
+      cmdWindowEl.style.willChange = 'transform';
+      const anim = animateTerminalElement(
+        cmdWindowEl,
+        [
+          { transform: `translate3d(${dx}px, ${dy}px, 0) scale3d(${sx}, ${sy}, 1)` },
+          { transform: 'translate3d(0, 0, 0) scale3d(1, 1, 1)' },
+        ],
+        380,
+        'cubic-bezier(0.22, 1, 0.36, 1)'
+      );
+      const finishExpand = () => {
+        if (terminalAnimations.get(cmdWindowEl) === anim) {
+          cmdWindowEl.style.transformOrigin = '';
+          cmdWindowEl.style.willChange = '';
+        }
+        syncKittyCanvasSize();
+        wakeKittyCursor(true);
+      };
+      if (anim?.finished) {
+        anim.finished.then(finishExpand, finishExpand);
+        return;
+      }
+    }
   }
+  syncKittyCanvasSize();
   wakeKittyCursor(true);
 }
 
@@ -3222,17 +3315,37 @@ cmdInput.addEventListener('keydown', (event) => {
     const tab = activeCmdTab();
     tab.log = '';
     tab.input = '';
+    if (tab.planaChatMode) {
+      wipePlanaTabContext(tab, true);
+    }
     renderCmdBody();
     return;
   }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'c') {
     event.preventDefault();
     const tab = activeCmdTab();
+    if (tab?.planaPending && tab.planaAbort) {
+      try { tab.planaAbort.abort(); } catch (_) {}
+      return;
+    }
     tab.log += `${tab.log.endsWith('\n') ? '' : '\n'}${getPromptText(tab)} ${cmdInput.value}^C\n`;
     tab.input = '';
     cmdInput.value = '';
     renderCmdBody();
     return;
+  }
+  if (event.key === 'Escape') {
+    const tab = activeCmdTab();
+    if (tab?.planaPending && tab.planaAbort) {
+      event.preventDefault();
+      try { tab.planaAbort.abort(); } catch (_) {}
+      return;
+    }
+    if (tab?.planaChatMode && tab.typing && typeof tab.skipTyping === 'function') {
+      event.preventDefault();
+      tab.skipTyping();
+      return;
+    }
   }
   if (event.key === 'Tab') {
     event.preventDefault();
@@ -3393,14 +3506,1055 @@ function streamCommandOutputForTab(tab, outputText) {
   stepBurst();
 }
 
+/* ==========================================================================
+   P.L.A.N.A INTERACTIVE CHANNEL
+   ========================================================================== */
+function generateLocalPlanaReply(userText) {
+  const q = userText.toLowerCase();
+  if (q.includes('gacha') || q.includes('roll') || q.includes('quay') || q.includes('tím') || q.includes('pyroxene')) {
+    return '...Plana đã lén hiệu chỉnh xác suất trong Shittim Chest cho Sensei rồi. Lần tuyển dụng tới... em sẽ cố gắng giữ chặt phong bì ánh tím 3★ cho ngài. 💜';
+  }
+  if (q.includes('arona') || q.includes('sữa dâu')) {
+    return '...Arona-senpai vừa uống hết hộp sữa dâu thứ ba và đang ngủ gật cạnh bảng điều khiển rồi ạ. Nhưng Sensei yên tâm, Plana đã tiếp quản toàn bộ tường lửa Sanctum-VM.';
+  }
+  if (q.includes('mệt') || q.includes('buồn') || q.includes('áp lực') || q.includes('ngủ') || q.includes('khuya')) {
+    return '...Sensei làm việc vất vả rồi. Ngài hãy tựa lưng nghỉ ngơi một lát đi ạ; mọi công văn và tín hiệu cảnh báo ở Kivotos cứ để Plana canh gác cho.';
+  }
+  if (q.includes('xoa đầu') || q.includes('dễ thương') || q.includes('đáng yêu') || q.includes('yêu') || q.includes('thương')) {
+    return '...Nhiệt độ lõi xử lý của Plana vừa tăng nhẹ 0.4°C. Dù không quen thể hiện cảm xúc... nhưng được Sensei khen ngợi khiến em thấy rất ấm áp. Cảm ơn Sensei.';
+  }
+  if (q.includes('cấu hình') || q.includes('trạng thái')) {
+    return '...Tín hiệu Shittim Chest hiện đang duy trì ổn định dưới lớp mã hóa Perez-Uzzah. Sensei cứ yên tâm trò chuyện cùng em ạ.';
+  }
+  if (/^(xin chào|chào|hello|hi|hey|alo|ơi)\b/.test(q) || q.includes('chào plana')) {
+    return '...Xác nhận tín hiệu giọng nói của Sensei. Nhịp tim và chỉ số cộng hưởng ổn định 100%. Plana luôn trực sẵn trong Shittim Chest, ngài muốn tâm sự điều gì ạ?';
+  }
+  const gentlePool = [
+    '...Plana đang lắng nghe từng lời của Sensei đây ạ. Ở trong Shittim Chest tuy tĩnh lặng, nhưng chỉ cần có tín hiệu của ngài là đủ rồi.',
+    '...Đã ghi nhận thông điệp của Sensei vào bộ nhớ Perez-Uzzah. Dù ngoài kia Kivotos có bận rộn thế nào, nơi này vẫn luôn bình yên chờ ngài.',
+    '...Sensei cứ thoải mái chia sẻ nhé. Plana tuy không hoạt ngôn như Arona-senpai, nhưng em sẽ không bỏ sót bất kỳ điều gì ngài nói đâu ạ.',
+  ];
+  const pick = Math.abs([...userText].reduce((acc, c) => acc + c.charCodeAt(0), 0)) % gentlePool.length;
+  return gentlePool[pick];
+}
+
+const PLANA_ID_KEY = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAELT6zimGe8OnegE1hfUVN5RfuxiEaMq704aNVuVpIP5mG7UUfZQOqO/kHDGP+ZPQDmVyrNJww5GXlaTrUjUDi3g==';
+const planaTxtEnc = new TextEncoder();
+const planaTxtDec = new TextDecoder();
+let planaVerifyKeyPromise = null;
+
+function planaB64ToBytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function planaBytesToB64(bytes) {
+  const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  let bin = '';
+  for (let i = 0; i < arr.length; i += 1) bin += String.fromCharCode(arr[i]);
+  return btoa(bin);
+}
+
+function getPlanaVerifyKey() {
+  if (!planaVerifyKeyPromise) {
+    planaVerifyKeyPromise = window.crypto.subtle.importKey(
+      'spki',
+      planaB64ToBytes(PLANA_ID_KEY),
+      { name: 'ECDSA', namedCurve: 'P-256' },
+      false,
+      ['verify']
+    );
+  }
+  return planaVerifyKeyPromise;
+}
+
+async function establishPlanaCipher(tab, token, kObj) {
+  if (!window.crypto?.subtle || !token || !kObj?.i || !kObj?.p || !kObj?.e || !kObj?.g) {
+    throw new Error('UNVERIFIED_CHANNEL');
+  }
+  if (Date.now() > Number(kObj.e) + 120000) {
+    throw new Error('EXPIRED_CHANNEL');
+  }
+  const verifyKey = await getPlanaVerifyKey();
+  const transcript = planaTxtEnc.encode(`plana-hs-v1|${kObj.i}|${kObj.p}|${kObj.e}|${token}`);
+  const sigBytes = planaB64ToBytes(kObj.g);
+  const validSig = await window.crypto.subtle.verify(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    verifyKey,
+    sigBytes,
+    transcript
+  );
+  if (!validSig) {
+    throw new Error('TAMPERED_HANDSHAKE');
+  }
+
+  const serverPub = await window.crypto.subtle.importKey(
+    'raw',
+    planaB64ToBytes(kObj.p),
+    { name: 'ECDH', namedCurve: 'P-256' },
+    false,
+    []
+  );
+  const clientKp = await window.crypto.subtle.generateKey(
+    { name: 'ECDH', namedCurve: 'P-256' },
+    true,
+    ['deriveBits']
+  );
+  const clientPubRaw = new Uint8Array(await window.crypto.subtle.exportKey('raw', clientKp.publicKey));
+  const sharedBits = await window.crypto.subtle.deriveBits(
+    { name: 'ECDH', public: serverPub },
+    clientKp.privateKey,
+    256
+  );
+  const hkdfKey = await window.crypto.subtle.importKey('raw', sharedBits, 'HKDF', false, ['deriveKey']);
+  const saltBytes = planaTxtEnc.encode(token);
+  const c2sKey = await window.crypto.subtle.deriveKey(
+    { name: 'HKDF', hash: 'SHA-256', salt: saltBytes, info: planaTxtEnc.encode(`plana-c2s-v1|${kObj.i}`) },
+    hkdfKey,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt']
+  );
+  const s2cKey = await window.crypto.subtle.deriveKey(
+    { name: 'HKDF', hash: 'SHA-256', salt: saltBytes, info: planaTxtEnc.encode(`plana-s2c-v1|${kObj.i}`) },
+    hkdfKey,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['decrypt']
+  );
+  if (tab) {
+    tab.planaCrypto = {
+      keyId: kObj.i,
+      exp: Number(kObj.e),
+      clientPubB64: planaBytesToB64(clientPubRaw),
+      c2sKey,
+      s2cKey,
+      seq: 0,
+    };
+  }
+}
+
+async function sealPlanaPayload(tab, token, payloadObj) {
+  const ch = tab.planaCrypto;
+  const seq = ch.seq + 1;
+  const baseObj = { ...payloadObj, z: '' };
+  const baseBytes = planaTxtEnc.encode(JSON.stringify(baseObj));
+  const targetLen = Math.ceil((baseBytes.length + 1) / 256) * 256;
+  const padChars = Math.max(0, targetLen - baseBytes.length);
+  if (padChars > 0) {
+    const rnd = new Uint8Array(Math.ceil((padChars * 3) / 4));
+    window.crypto.getRandomValues(rnd);
+    baseObj.z = planaBytesToB64(rnd).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '').slice(0, padChars);
+  }
+  const plainBytes = planaTxtEnc.encode(JSON.stringify(baseObj));
+  const iv = new Uint8Array(12);
+  window.crypto.getRandomValues(iv);
+  const aad = planaTxtEnc.encode(`c2s|${token}|${seq}|${ch.keyId}`);
+  const ctBuf = await window.crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv, additionalData: aad, tagLength: 128 },
+    ch.c2sKey,
+    plainBytes
+  );
+  ch.seq = seq;
+  return {
+    seq,
+    envelope: {
+      v: 1,
+      k: ch.keyId,
+      p: ch.clientPubB64,
+      s: seq,
+      i: planaBytesToB64(iv),
+      c: planaBytesToB64(ctBuf),
+    },
+  };
+}
+
+async function openPlanaPayload(tab, token, respData, expectedSeq) {
+  const ch = tab.planaCrypto;
+  if (!ch || !respData?.ok || respData.s !== expectedSeq || !respData.i || !respData.c) {
+    throw new Error('INVALID_RESPONSE_ENVELOPE');
+  }
+  const iv = planaB64ToBytes(respData.i);
+  const ct = planaB64ToBytes(respData.c);
+  const aad = planaTxtEnc.encode(`s2c|${token}|${expectedSeq}|${ch.keyId}`);
+  const plainBuf = await window.crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv, additionalData: aad, tagLength: 128 },
+    ch.s2cKey,
+    ct
+  );
+  return JSON.parse(planaTxtDec.decode(plainBuf));
+}
+
+async function openPlanaStreamFrame(tab, token, frameData, expectedSeq, expectedChunkIdx) {
+  const ch = tab.planaCrypto;
+  if (
+    !ch ||
+    !frameData ||
+    frameData.s !== expectedSeq ||
+    frameData.n !== expectedChunkIdx ||
+    !frameData.i ||
+    !frameData.c
+  ) {
+    throw new Error('INVALID_RESPONSE_ENVELOPE');
+  }
+  const iv = planaB64ToBytes(frameData.i);
+  const ct = planaB64ToBytes(frameData.c);
+  const aad = planaTxtEnc.encode(`s2c-stream|${token}|${expectedSeq}|${ch.keyId}|${expectedChunkIdx}`);
+  const plainBuf = await window.crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv, additionalData: aad, tagLength: 128 },
+    ch.s2cKey,
+    ct
+  );
+  return JSON.parse(planaTxtDec.decode(plainBuf));
+}
+
+function wipePlanaTabContext(tab, wipeSession = false) {
+  if (!tab) return;
+  if (tab.planaAbort) {
+    try { tab.planaAbort.abort(); } catch (_) {}
+    tab.planaAbort = null;
+  }
+  tab.planaLastReply = '';
+  if (wipeSession) {
+    tab.planaSession = '';
+    tab.planaToken = '';
+    tab.planaCrypto = null;
+    tab.planaOwner = false;
+  }
+}
+
+function wipeAllPlanaContexts() {
+  cmdTabsState.forEach((t) => {
+    if (t.planaLastReply || t.planaChatMode || t.planaCrypto || t.planaSession || t.planaOwner) {
+      t.planaLastReply = '';
+      t.planaSession = '';
+      t.planaToken = '';
+      t.planaCrypto = null;
+      t.planaOwner = false;
+    }
+  });
+}
+
+window.addEventListener('pagehide', wipeAllPlanaContexts);
+window.addEventListener('beforeunload', wipeAllPlanaContexts);
+
+async function checkPlanaApiStatus(tab = null) {
+  try {
+    const resp = await fetch(PLANA_CHANNEL_ENDPOINT, { cache: 'no-store', signal: AbortSignal.timeout(4500) });
+    if (resp.ok) {
+      const data = await resp.json();
+      if (tab && data && data.token && data.k) {
+        await establishPlanaCipher(tab, data.token, data.k);
+        tab.planaSession = data.token;
+      }
+      if (data && data.ready) {
+        return { ready: true, locked: Boolean(data.locked) };
+      }
+    }
+  } catch (err) {
+    if (tab) {
+      tab.planaSession = '';
+      tab.planaCrypto = null;
+    }
+    if (err && (err.message === 'TAMPERED_HANDSHAKE' || err.message === 'UNVERIFIED_CHANNEL')) {
+      return { ready: false, locked: false, tampered: true };
+    }
+  }
+  return { ready: false, locked: false, tampered: false };
+}
+
+async function requestPlanaEncrypted(tab, payloadObj, fallbackMsg = '') {
+  const sendOnce = async () => {
+    if (!tab.planaSession || !tab.planaCrypto || Date.now() > tab.planaCrypto.exp - 30000) {
+      tab.planaSession = '';
+      tab.planaCrypto = null;
+      tab.planaOwner = false;
+      const st = await checkPlanaApiStatus(tab);
+      if (st.tampered) throw new Error('TAMPERED_HANDSHAKE');
+      if (!tab.planaSession || !tab.planaCrypto) throw new Error('CHANNEL_UNAVAILABLE');
+    }
+    const headers = {
+      'content-type': 'application/json',
+      'x-requested-with': 'Sanctum-Plana',
+      'x-plana-session': tab.planaSession,
+    };
+    const { seq, envelope } = await sealPlanaPayload(tab, tab.planaSession, {
+      ...payloadObj,
+      t: Date.now(),
+    });
+    const resp = await fetch(PLANA_CHANNEL_ENDPOINT, {
+      method: 'POST',
+      signal: AbortSignal.timeout(70000),
+      headers,
+      body: JSON.stringify(envelope),
+    });
+    return { resp, seq, sessionToken: tab.planaSession };
+  };
+
+  try {
+    let sent = await sendOnce();
+    if (sent.resp.status === 403) {
+      const check = await sent.resp.json().catch(() => ({}));
+      if (check?.expired) {
+        tab.planaSession = '';
+        tab.planaCrypto = null;
+        tab.planaOwner = false;
+        sent = await sendOnce();
+      } else {
+        return { reply: check?.error || '...Tín hiệu tạm bị từ chối bởi tường lửa Perez-Uzzah.', mode: 'guarded' };
+      }
+    }
+    if (sent.resp.status === 401 || sent.resp.status === 429 || sent.resp.status === 503) {
+      const errData = await sent.resp.json().catch(() => ({}));
+      return { reply: errData.error || '...Tín hiệu tạm bị giới hạn bởi tường lửa Perez-Uzzah.', mode: 'guarded' };
+    }
+    if (sent.resp.ok) {
+      const data = await sent.resp.json();
+      if (data && data.ready === false) {
+        await new Promise((r) => setTimeout(r, 380));
+        return { reply: generateLocalPlanaReply(fallbackMsg), mode: 'local' };
+      }
+      let opened;
+      try {
+        opened = await openPlanaPayload(tab, sent.sessionToken, data, sent.seq);
+      } catch (_) {
+        throw new Error('TAMPERED_RESPONSE');
+      }
+      if (!opened || typeof opened.r !== 'string' || !opened.r) {
+        throw new Error('TAMPERED_RESPONSE');
+      }
+      if (typeof opened.owner === 'boolean') {
+        tab.planaOwner = opened.owner;
+      }
+      return { reply: opened.r, mode: 'live', owner: Boolean(opened.owner) };
+    }
+  } catch (err) {
+    if (err && err.message === 'TAMPERED_HANDSHAKE') {
+      return {
+        reply: '...Cảnh báo Perez-Uzzah: Tín hiệu kết nối có dấu hiệu can thiệp bất thường. Plana đã chủ động ngắt truyền tải để bảo vệ Sensei.',
+        mode: 'guarded',
+      };
+    }
+    if (err && (err.message === 'TAMPERED_RESPONSE' || err.message === 'INVALID_RESPONSE_ENVELOPE')) {
+      tab.planaSession = '';
+      tab.planaCrypto = null;
+      tab.planaOwner = false;
+      return {
+        reply: '...Cảnh báo Perez-Uzzah: Gói tin phản hồi có dấu hiệu bị can thiệp. Plana đã hủy hiển thị để bảo vệ Sensei.',
+        mode: 'guarded',
+      };
+    }
+  }
+
+  await new Promise((r) => setTimeout(r, 380));
+  return { reply: generateLocalPlanaReply(fallbackMsg), mode: 'local' };
+}
+
+async function requestPlanaAiReply(tab, userMessage, handlers = {}) {
+  const userSignal = handlers.signal || null;
+  const mergedAbort = new AbortController();
+  let timedOut = false;
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    try { mergedAbort.abort(); } catch (_) {}
+  }, 95000);
+  const onUserAbort = () => {
+    try { mergedAbort.abort(); } catch (_) {}
+  };
+  if (userSignal) {
+    if (userSignal.aborted) onUserAbort();
+    else userSignal.addEventListener('abort', onUserAbort, { once: true });
+  }
+
+  const sendOnce = async () => {
+    if (!tab.planaSession || !tab.planaCrypto || Date.now() > tab.planaCrypto.exp - 30000) {
+      tab.planaSession = '';
+      tab.planaCrypto = null;
+      tab.planaOwner = false;
+      const st = await checkPlanaApiStatus(tab);
+      if (st.tampered) throw new Error('TAMPERED_HANDSHAKE');
+      if (!tab.planaSession || !tab.planaCrypto) throw new Error('CHANNEL_UNAVAILABLE');
+    }
+    const headers = {
+      'content-type': 'application/json',
+      accept: 'text/event-stream, application/json',
+      'x-requested-with': 'Sanctum-Plana',
+      'x-plana-session': tab.planaSession,
+    };
+    const { seq, envelope } = await sealPlanaPayload(tab, tab.planaSession, {
+      m: userMessage,
+      st: 1,
+      t: Date.now(),
+    });
+    const resp = await fetch(PLANA_CHANNEL_ENDPOINT, {
+      method: 'POST',
+      signal: mergedAbort.signal,
+      headers,
+      body: JSON.stringify(envelope),
+    });
+    return { resp, seq, sessionToken: tab.planaSession };
+  };
+
+  let accum = '';
+  let sawAnyDelta = false;
+  try {
+    let sent = await sendOnce();
+    if (sent.resp.status === 403) {
+      const check = await sent.resp.json().catch(() => ({}));
+      if (check?.expired) {
+        tab.planaSession = '';
+        tab.planaCrypto = null;
+        tab.planaOwner = false;
+        sent = await sendOnce();
+      } else {
+        return { reply: check?.error || '...Tín hiệu tạm bị từ chối bởi tường lửa Perez-Uzzah.', mode: 'guarded', streamed: false };
+      }
+    }
+    if (sent.resp.status === 401 || sent.resp.status === 429 || sent.resp.status === 503) {
+      const errData = await sent.resp.json().catch(() => ({}));
+      return { reply: errData.error || '...Tín hiệu tạm bị giới hạn bởi tường lửa Perez-Uzzah.', mode: 'guarded', streamed: false };
+    }
+
+    if (sent.resp.ok) {
+      const ct = String(sent.resp.headers.get('content-type') || '').toLowerCase();
+      if (ct.includes('text/event-stream') && sent.resp.body) {
+        const reader = sent.resp.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let sseBuf = '';
+        let expectedChunkIdx = 0;
+        let sawDone = false;
+        let streamErr = '';
+
+        const processLine = async (rawLine) => {
+          const line = rawLine.replace(/\r$/, '');
+          if (!line.startsWith('data:')) return;
+          const payloadStr = line.slice(5).trim();
+          if (!payloadStr) return;
+          let frameObj;
+          try {
+            frameObj = JSON.parse(payloadStr);
+          } catch (_) {
+            throw new Error('TAMPERED_RESPONSE');
+          }
+          let opened;
+          try {
+            opened = await openPlanaStreamFrame(tab, sent.sessionToken, frameObj, sent.seq, expectedChunkIdx);
+          } catch (_) {
+            throw new Error('TAMPERED_RESPONSE');
+          }
+          expectedChunkIdx += 1;
+
+          if (typeof opened.owner === 'boolean') {
+            tab.planaOwner = opened.owner;
+          }
+          if (typeof opened.st === 'string' && opened.st) {
+            handlers.onStatus?.(opened.st);
+          }
+          if (typeof opened.d === 'string' && opened.d) {
+            accum += opened.d;
+            sawAnyDelta = true;
+            handlers.onDelta?.(opened.d, accum);
+          }
+          if (typeof opened.rp === 'string' && opened.rp) {
+            accum = opened.rp;
+            sawAnyDelta = true;
+            handlers.onReplace?.(opened.rp);
+          }
+          if (typeof opened.err === 'string' && opened.err) {
+            streamErr = opened.err;
+          }
+          if (opened.done === true) {
+            sawDone = true;
+          }
+        };
+
+        try {
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            sseBuf += decoder.decode(value, { stream: true });
+            let nlIdx;
+            while ((nlIdx = sseBuf.indexOf('\n')) !== -1) {
+              const line = sseBuf.slice(0, nlIdx);
+              sseBuf = sseBuf.slice(nlIdx + 1);
+              await processLine(line);
+            }
+          }
+          sseBuf += decoder.decode();
+          if (sseBuf.trim()) {
+            for (const tailLine of sseBuf.split('\n')) {
+              await processLine(tailLine);
+            }
+          }
+        } catch (readErr) {
+          if (userSignal?.aborted) {
+            return { reply: accum, mode: 'aborted', streamed: sawAnyDelta, owner: Boolean(tab.planaOwner) };
+          }
+          throw readErr;
+        } finally {
+          try { await reader.cancel(); } catch (_) {}
+        }
+
+        if (userSignal?.aborted) {
+          return { reply: accum, mode: 'aborted', streamed: sawAnyDelta, owner: Boolean(tab.planaOwner) };
+        }
+        if (streamErr) {
+          return { reply: streamErr, mode: 'guarded', streamed: false, owner: Boolean(tab.planaOwner) };
+        }
+        if (!sawDone || !accum) {
+          throw new Error('TAMPERED_RESPONSE');
+        }
+        return { reply: accum, mode: 'live', streamed: true, owner: Boolean(tab.planaOwner) };
+      }
+
+      // Backward-compatible JSON response (deterministic refusals, Owner direct commands, or legacy proxy)
+      const data = await sent.resp.json();
+      if (data && data.ready === false) {
+        await new Promise((r) => setTimeout(r, 380));
+        return { reply: generateLocalPlanaReply(userMessage), mode: 'local', streamed: false };
+      }
+      let opened;
+      try {
+        opened = await openPlanaPayload(tab, sent.sessionToken, data, sent.seq);
+      } catch (_) {
+        throw new Error('TAMPERED_RESPONSE');
+      }
+      if (!opened || typeof opened.r !== 'string' || !opened.r) {
+        throw new Error('TAMPERED_RESPONSE');
+      }
+      if (typeof opened.owner === 'boolean') {
+        tab.planaOwner = opened.owner;
+      }
+      return { reply: opened.r, mode: 'live', streamed: false, owner: Boolean(opened.owner) };
+    }
+  } catch (err) {
+    if (userSignal?.aborted) {
+      return { reply: accum, mode: 'aborted', streamed: sawAnyDelta, owner: Boolean(tab.planaOwner) };
+    }
+    if (timedOut) {
+      return {
+        reply: accum || '...Tín hiệu Shittim Chest phản hồi chậm quá hạn mức. Sensei vui lòng thử lại ạ.',
+        mode: 'guarded',
+        streamed: sawAnyDelta,
+      };
+    }
+    if (err && err.message === 'TAMPERED_HANDSHAKE') {
+      return {
+        reply: '...Cảnh báo Perez-Uzzah: Tín hiệu kết nối có dấu hiệu can thiệp bất thường. Plana đã chủ động ngắt truyền tải để bảo vệ Sensei.',
+        mode: 'guarded',
+        streamed: false,
+      };
+    }
+    if (err && (err.message === 'TAMPERED_RESPONSE' || err.message === 'INVALID_RESPONSE_ENVELOPE')) {
+      tab.planaSession = '';
+      tab.planaCrypto = null;
+      tab.planaOwner = false;
+      return {
+        reply: '...Cảnh báo Perez-Uzzah: Gói tin phản hồi có dấu hiệu bị can thiệp. Plana đã hủy hiển thị để bảo vệ Sensei.',
+        mode: 'guarded',
+        streamed: false,
+      };
+    }
+  } finally {
+    clearTimeout(timeoutId);
+    if (userSignal) userSignal.removeEventListener('abort', onUserAbort);
+  }
+
+  await new Promise((r) => setTimeout(r, 380));
+  return { reply: generateLocalPlanaReply(userMessage), mode: 'local', streamed: false };
+}
+
+function buildPlanaWelcomeHeader(statusInfo) {
+  const stateLabel = statusInfo.ready
+    ? (statusInfo.locked ? 'Cần xác thực (/auth)' : 'Đã đồng bộ · Sensei 💜')
+    : 'Đang chờ tín hiệu';
+  const banner = renderSchaleCard({
+    title: 'P.L.A.N.A // KÊNH ĐỐI THOẠI RIÊNG',
+    shortTitle: 'P.L.A.N.A // KÊNH RIÊNG',
+    rows: [
+      ['Liên kết', 'Shittim Chest · Schale'],
+      ['Trạng thái', stateLabel],
+      ['Hồ sơ', 'Kho lưu trữ Kivotos'],
+      ['Điều hướng', '"/clear" dọn · "/exit" thoát'],
+    ],
+  });
+  return `${banner}\n[PLANA] 💜 "...Kết nối đã sẵn sàng. Chào mừng Sensei đến với không gian riêng của Plana trong Shittim Chest. Ngài muốn trò chuyện hay hỏi về Kivotos cùng em ạ?"`;
+}
+
+async function enterPlanaChatMode(tab, initialMessage = '') {
+  if (!tab) return;
+  if (tab.typeTimer) {
+    clearTimeout(tab.typeTimer);
+    tab.typeTimer = null;
+  }
+  tab.planaChatMode = true;
+  tab.planaLastReply = '';
+  tab.planaSession = '';
+  tab.planaCrypto = null;
+  tab.planaPending = true;
+  tab.typing = true;
+  tab.interactive = true;
+  pulseHudElement('.hud-sync');
+  renderCmdBody(true);
+
+  const statusInfo = await checkPlanaApiStatus(tab);
+  tab.planaPending = false;
+  if (!cmdTabsState.includes(tab) || !tab.planaChatMode) {
+    tab.typing = false;
+    return;
+  }
+  const welcomeText = buildPlanaWelcomeHeader(statusInfo);
+  streamCommandOutputForTab(tab, welcomeText);
+
+  if (initialMessage) {
+    const waitReady = () => {
+      if (!cmdTabsState.includes(tab) || !tab.planaChatMode) return;
+      if (tab.typing) {
+        setTimeout(waitReady, 80);
+      } else {
+        void handlePlanaChatInput(tab, initialMessage);
+      }
+    };
+    setTimeout(waitReady, 160);
+  }
+}
+
+function openSecretPlanaTab() {
+  finishBootTyping();
+  let planaTab = cmdTabsState.find((t) => !t.boot && t.planaChatMode);
+  if (!planaTab) {
+    tabCount += 1;
+    planaTab = {
+      id: `cmd-plana-tab-${tabCount}`,
+      title: 'PLANA // NEURAL-LINK',
+      shortTitle: 'PLANA.SHC',
+      type: 'terminal',
+      log: `${getPromptText({ cwd: '/schale/sensei' })} ./plana.shc\n`,
+      input: '',
+      cwd: '/schale/sensei',
+      boot: false,
+      interactive: true,
+      typing: false,
+      planaChatMode: true,
+      planaLastReply: '',
+      isNew: true,
+    };
+    cmdTabsState.push(planaTab);
+  }
+  switchCmdTab(planaTab.id, 'open');
+  void enterPlanaChatMode(planaTab);
+}
+
+function createPlanaStreamTyper(tab, baseLog) {
+  const header = '[PLANA] 💜 "';
+  let targetBody = '';
+  let renderedLen = 0;
+  let suffix = '';
+  let finished = false;
+  let stopped = false;
+  let onComplete = null;
+  let rafId = null;
+  let lastFrameTs = 0;
+  let charCarry = 0;
+  let currentRate = 38;
+  let newlinePauseSec = 0;
+
+  const fullStr = () => header + targetBody + suffix;
+
+  const clearFrame = () => {
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    if (tab.typeTimer) {
+      clearTimeout(tab.typeTimer);
+      tab.typeTimer = null;
+    }
+    lastFrameTs = 0;
+  };
+
+  const finalize = () => {
+    if (stopped) return;
+    stopped = true;
+    clearFrame();
+    tab.log = baseLog + fullStr();
+    tab.typing = false;
+    tab.skipTyping = null;
+    if (tab.id === activeTabId) {
+      renderCmdBody(true);
+      scrollTerminalToBottom();
+      cmdInput.focus();
+      wakeKittyCursor();
+    }
+    if (typeof onComplete === 'function') {
+      const cb = onComplete;
+      onComplete = null;
+      cb();
+    }
+  };
+
+  const scheduleFrame = () => {
+    if (stopped || rafId !== null) return;
+    rafId = requestAnimationFrame(tick);
+  };
+
+  const tick = (now) => {
+    rafId = null;
+    if (stopped || !cmdTabsState.includes(tab) || !tab.typing) return;
+    const text = fullStr();
+    const remaining = text.length - renderedLen;
+    if (remaining <= 0) {
+      lastFrameTs = 0;
+      if (finished) finalize();
+      return;
+    }
+
+    if (terminalMotionPreference.matches || document.hidden) {
+      renderedLen = text.length;
+      tab.log = baseLog + text;
+      if (tab.id === activeTabId) {
+        renderCmdBody(true);
+        scrollTerminalToBottom();
+      }
+      if (finished) finalize();
+      return;
+    }
+
+    const dt = lastFrameTs > 0 ? Math.min(0.05, Math.max(0.004, (now - lastFrameTs) / 1000)) : 0.016;
+    lastFrameTs = now;
+
+    if (newlinePauseSec > 0) {
+      newlinePauseSec = Math.max(0, newlinePauseSec - dt);
+      scheduleFrame();
+      return;
+    }
+
+    // Continuous velocity-damped jitter buffer: absorbs irregular upstream token bursts without sudden jumps or stalls
+    let targetRate;
+    if (finished) {
+      targetRate = Math.max(currentRate, Math.min(135, Math.max(58, remaining * 1.35)));
+    } else if (remaining <= 18) {
+      targetRate = 24 + (remaining / 18) * 16; // 24..40 chars/s smooth cushion
+    } else if (remaining <= 90) {
+      targetRate = 40 + (remaining - 18) * 0.65; // 40..87 chars/s steady glide
+    } else {
+      targetRate = Math.min(125, 87 + (remaining - 90) * 0.35); // smoothly capped catch-up
+    }
+    currentRate += (targetRate - currentRate) * Math.min(1, dt * 4.2);
+
+    charCarry += currentRate * dt;
+    let adv = Math.min(3, Math.floor(charCarry));
+    if (adv < 1) {
+      scheduleFrame();
+      return;
+    }
+    charCarry -= adv;
+
+    const prevRendered = renderedLen;
+    const endIdx = Math.min(text.length, renderedLen + adv);
+    if (endIdx < text.length) {
+      const code = text.charCodeAt(endIdx - 1);
+      if (code >= 0xd800 && code <= 0xdbff) adv += 1;
+    }
+    renderedLen = Math.min(text.length, renderedLen + adv);
+    const sliceAdded = text.slice(prevRendered, renderedLen);
+    if (sliceAdded.includes('\n')) {
+      newlinePauseSec = 0.028;
+    }
+
+    tab.log = baseLog + text.slice(0, renderedLen);
+    if (tab.id === activeTabId) {
+      renderCmdBody(true);
+      scrollTerminalToBottom();
+    }
+
+    if (text.length - renderedLen <= 0) {
+      lastFrameTs = 0;
+      if (finished) finalize();
+      return;
+    }
+    scheduleFrame();
+  };
+
+  tab.skipTyping = () => {
+    if (finished && !stopped) finalize();
+  };
+
+  return {
+    setBody(nextBody) {
+      if (stopped) return;
+      targetBody = String(nextBody || '').replace(/\r/g, '');
+      const maxBodyPos = header.length + targetBody.length;
+      if (renderedLen > maxBodyPos) renderedLen = maxBodyPos;
+      if (rafId === null) scheduleFrame();
+    },
+    replaceBody(nextBody) {
+      if (stopped) return;
+      clearFrame();
+      charCarry = 0;
+      newlinePauseSec = 0;
+      targetBody = String(nextBody || '').replace(/\r/g, '');
+      renderedLen = Math.min(renderedLen, header.length);
+      scheduleFrame();
+    },
+    complete(finalBody, cb = null) {
+      if (stopped) return;
+      targetBody = String(finalBody || '').replace(/\r/g, '').trim();
+      suffix = '"\n';
+      finished = true;
+      onComplete = cb;
+      if (renderedLen > fullStr().length) renderedLen = fullStr().length;
+      if (rafId === null) scheduleFrame();
+    },
+    getDisplayedBody() {
+      const shown = Math.max(0, renderedLen - header.length);
+      return targetBody.slice(0, shown);
+    },
+    stop() {
+      stopped = true;
+      clearFrame();
+      tab.skipTyping = null;
+    },
+  };
+}
+
+async function handlePlanaChatInput(tab, rawInput) {
+  const trimmed = rawInput.trim();
+  const lower = trimmed.toLowerCase();
+
+  if (['exit', '/exit', 'quit', '/quit', ':q', 'bye', 'logout'].includes(lower)) {
+    tab.planaChatMode = false;
+    tab.planaPending = false;
+    wipePlanaTabContext(tab, true);
+    const byeMsg = '[PLANA] 💜 "...Đã đóng kênh đối thoại riêng và quay về Sanctum-VM. Plana vẫn luôn dõi theo bảo vệ Sensei."';
+    streamCommandOutputForTab(tab, byeMsg);
+    return;
+  }
+
+  if (['clear', '/clear', 'cls'].includes(lower)) {
+    wipePlanaTabContext(tab, true);
+    tab.planaPending = true;
+    const statusInfo = await checkPlanaApiStatus(tab);
+    tab.planaPending = false;
+    tab.log = `${buildPlanaWelcomeHeader(statusInfo)}\n`;
+    renderCmdBody(true);
+    return;
+  }
+
+  if (['/reset', 'reset'].includes(lower)) {
+    wipePlanaTabContext(tab, true);
+    tab.log += '[PLANA] 💜 "...Đã làm mới phiên trò chuyện hiện tại, Sensei ạ."\n';
+    renderCmdBody(true);
+    return;
+  }
+
+  if (/^\/auth(?:\s|$)/i.test(trimmed)) {
+    const secret = trimmed.replace(/^\/auth\s*/i, '').trim();
+    if (!secret) {
+      tab.log += '[PLANA] 💜 "...Vui lòng nhập mã xác thực hợp lệ, Sensei ạ."\n';
+      renderCmdBody(true);
+      return;
+    }
+    if (tab.planaPending) return;
+    tab.planaPending = true;
+    tab.typing = true;
+    const baseBeforeAuth = tab.log;
+    tab.log = `${baseBeforeAuth}[  /   ] Đang xác thực quyền Perez-Uzzah...`;
+    renderCmdBody(true);
+    const res = await requestPlanaEncrypted(tab, { op: 'auth', a: secret }, 'xác thực');
+    tab.planaPending = false;
+    tab.planaLastReply = res.reply;
+    tab.log = baseBeforeAuth;
+    typeTextForTab(tab, `[PLANA] 💜 "${res.reply}"\n`, 10, () => {
+      if (tab.id === activeTabId) {
+        renderCmdBody(true);
+        cmdInput.focus();
+        wakeKittyCursor();
+      }
+    });
+    return;
+  }
+
+  if (lower === '/deauth') {
+    if (tab.planaPending) return;
+    tab.planaPending = true;
+    tab.typing = true;
+    const res = await requestPlanaEncrypted(tab, { op: 'deauth' }, 'hạ quyền');
+    tab.planaPending = false;
+    tab.planaOwner = false;
+    tab.planaLastReply = res.reply;
+    typeTextForTab(tab, `[PLANA] 💜 "${res.reply}"\n`, 10, () => {
+      if (tab.id === activeTabId) {
+        renderCmdBody(true);
+        cmdInput.focus();
+        wakeKittyCursor();
+      }
+    });
+    return;
+  }
+
+  if (['/config', '/status'].includes(lower)) {
+    tab.planaPending = true;
+    const st = await checkPlanaApiStatus(tab.planaOwner ? null : tab);
+    tab.planaPending = false;
+    const cfgCard = renderSchaleCard({
+      title: 'TRẠNG THÁI SHITTIM CHEST // P.L.A.N.A',
+      shortTitle: 'TRẠNG THÁI P.L.A.N.A',
+      rows: [
+        ['Tín hiệu', st.ready ? 'ỔN ĐỊNH // ĐÃ ĐỒNG BỘ' : 'CHẾ ĐỘ CHỜ'],
+        ['Bảo vệ', 'Lớp mã hóa Perez-Uzzah'],
+        ['Lưu trữ', 'Kho dữ liệu Kivotos'],
+        ['Phân quyền', tab.planaOwner ? 'Leman // Quyền Tối Cao' : (st.locked ? 'Cần xác thực (/auth <mã>)' : 'Sensei // SCHALE')],
+      ],
+    });
+    streamCommandOutputForTab(tab, cfgCard);
+    return;
+  }
+
+  if (tab.planaPending) return;
+  tab.planaPending = true;
+  tab.typing = true;
+
+  if (!tab.log || tab.log.trim().split('\n').length <= 1) {
+    wipePlanaTabContext(tab, true);
+  }
+
+  const spinGlyphs = ['/', '-', '\\', '|'];
+  let spinIdx = 0;
+  let spinText = 'Plana đang đồng bộ tín hiệu...';
+  const baseBeforeSpin = tab.log;
+  const abortCtrl = new AbortController();
+  tab.planaAbort = abortCtrl;
+  tab.log = `${baseBeforeSpin}[  /   ] ${spinText}`;
+  renderCmdBody(true);
+
+  let hasStreamStarted = false;
+  let streamedBuf = '';
+  let streamTyper = null;
+
+  const ensureTyper = () => {
+    if (!streamTyper) {
+      streamTyper = createPlanaStreamTyper(tab, baseBeforeSpin);
+    }
+    return streamTyper;
+  };
+
+  const spinInterval = setInterval(() => {
+    if (!tab.planaPending || hasStreamStarted || !cmdTabsState.includes(tab)) {
+      clearInterval(spinInterval);
+      return;
+    }
+    spinIdx = (spinIdx + 1) % spinGlyphs.length;
+    tab.log = `${baseBeforeSpin}[  ${spinGlyphs[spinIdx]}   ] ${spinText}`;
+    if (tab.id === activeTabId) renderCmdBody(false);
+  }, 90);
+
+  try {
+    const result = await requestPlanaAiReply(tab, trimmed, {
+      signal: abortCtrl.signal,
+      onStatus: (statusMsg) => {
+        if (!statusMsg || hasStreamStarted || !cmdTabsState.includes(tab)) return;
+        spinText = statusMsg;
+        tab.log = `${baseBeforeSpin}[  ${spinGlyphs[spinIdx]}   ] ${spinText}`;
+        if (tab.id === activeTabId) renderCmdBody(false);
+      },
+      onDelta: (_chunk, fullText) => {
+        if (!cmdTabsState.includes(tab)) return;
+        if (!hasStreamStarted) {
+          hasStreamStarted = true;
+          clearInterval(spinInterval);
+        }
+        streamedBuf = fullText;
+        ensureTyper().setBody(streamedBuf);
+      },
+      onReplace: (replacedText) => {
+        if (!cmdTabsState.includes(tab)) return;
+        hasStreamStarted = true;
+        clearInterval(spinInterval);
+        streamedBuf = replacedText;
+        ensureTyper().replaceBody(streamedBuf);
+      },
+    });
+    clearInterval(spinInterval);
+    tab.planaPending = false;
+    tab.planaAbort = null;
+
+    if (!cmdTabsState.includes(tab)) {
+      streamTyper?.stop();
+      tab.typing = false;
+      return;
+    }
+
+    if (result.mode === 'aborted') {
+      const shownPartial = streamTyper ? streamTyper.getDisplayedBody() : streamedBuf;
+      streamTyper?.stop();
+      tab.typing = false;
+      const partial = (shownPartial || result.reply || '').replace(/\r/g, '').trim();
+      tab.planaLastReply = partial;
+      tab.log = partial
+        ? `${baseBeforeSpin}[PLANA] 💜 "${partial}" [đã dừng]\n`
+        : `${baseBeforeSpin}[PLANA] 💜 "...Đã dừng nhận tín hiệu theo yêu cầu của Sensei."\n`;
+      if (tab.id === activeTabId) {
+        renderCmdBody(true);
+        cmdInput.focus();
+        wakeKittyCursor();
+      }
+      return;
+    }
+
+    const cleanReply = String(result.reply || '').replace(/\r/g, '').trim();
+    tab.planaLastReply = cleanReply;
+
+    if (result.streamed && streamTyper) {
+      streamTyper.complete(cleanReply);
+      return;
+    }
+
+    streamTyper?.stop();
+    tab.log = baseBeforeSpin;
+    const typeSpeedMs = cleanReply.length > 500 ? 4 : (cleanReply.length > 260 ? 8 : 13);
+    typeTextForTab(tab, `[PLANA] 💜 "${cleanReply}"\n`, typeSpeedMs, () => {
+      if (tab.id === activeTabId) {
+        cmdInput.focus();
+        wakeKittyCursor();
+      }
+    });
+  } catch (_) {
+    clearInterval(spinInterval);
+    streamTyper?.stop();
+    tab.planaPending = false;
+    tab.planaAbort = null;
+    tab.typing = false;
+    const fallback = generateLocalPlanaReply(trimmed);
+    tab.log = `${baseBeforeSpin}[PLANA] 💜 "${fallback}"\n`;
+    renderCmdBody(true);
+  }
+}
+
 cmdForm.addEventListener('submit', (event) => {
   event.preventDefault();
   const tab = activeCmdTab();
+  if (tab.planaPending) return;
   if (tab.typing && typeof tab.skipTyping === 'function') {
     tab.skipTyping();
   }
   const command = cmdInput.value.trim();
   if (!command) return;
+
+  // Inside plana.shc interactive chat session
+  if (tab.planaChatMode) {
+    const promptText = getPromptText(tab);
+    trimTabScrollback(tab, 260);
+    // Mask `/auth <secret>` in visible terminal scrollback so password never stays on screen!
+    const displayCmd = /^\/auth\s+/i.test(command) ? '/auth ********' : command;
+    tab.log += `${tab.log.endsWith('\n') ? '' : '\n'}${promptText} ${displayCmd}\n`;
+    tab.input = '';
+    cmdInput.value = '';
+    void handlePlanaChatInput(tab, command);
+    return;
+  }
 
   if (['cls', 'clear'].includes(command.toLowerCase())) {
     tab.log = '';
@@ -3419,6 +4573,12 @@ cmdForm.addEventListener('submit', (event) => {
   tab.input = '';
   cmdInput.value = '';
 
+  // Secret Easter Egg trigger: plana.shc / ./plana.shc (plus silent legacy plana.exe alias)
+  const planaMatch = command.match(/^(?:(?:run|start)\s+)?(?:\.\/)?plana\.(?:shc|exe)(?:\s+(.*))?$/i);
+  if (planaMatch) {
+    void enterPlanaChatMode(tab, (planaMatch[1] || '').trim());
+    return;
+  }
   const firstWord = command.split(/\s+/)[0].toLowerCase();
   if (['neofetch', 'fastfetch', 'fetch', 'kivotos', 'sysinfo'].includes(firstWord)) {
     animateNeofetchForTab(tab, false);
@@ -3940,7 +5100,7 @@ function stepProfileNameTyping() {
   if (!profileTypingDeleting) {
     identitySec?.classList.remove('is-typing');
     profileTypingDeleting = true;
-    profileTypingTimer = setTimeout(stepProfileNameTyping, profileTypingWordIndex === 0 ? 22000 : 14000);
+    profileTypingTimer = setTimeout(stepProfileNameTyping, profileTypingWordIndex === 0 ? 2200 : 1400);
     return;
   }
   if (profileTypingCharIndex > 0) {
@@ -4221,7 +5381,16 @@ function enterConsole(mode = 'workspace') {
   }
   cmdTabsState.forEach((tab) => {
     clearTimeout(tab.typeTimer);
+    if (tab.planaAbort) {
+      try { tab.planaAbort.abort(); } catch (_) {}
+      tab.planaAbort = null;
+    }
     tab.typing = false;
+    tab.planaPending = false;
+    tab.planaLastReply = '';
+    tab.planaSession = '';
+    tab.planaToken = '';
+    tab.planaCrypto = null;
   });
   kittyState.warpingOut = true;
   if (kittyState.rafId !== null) {
@@ -4884,7 +6053,7 @@ function spawnPageRipple() {}
 
 if (interactiveCard) {
   document.addEventListener('pointermove', (event) => {
-    if (!isProfileActive || isCoarsePointer || event.pointerType === 'touch' || viewportW <= 880) return;
+    if (!isProfileActive || isCoarsePointer || event.pointerType === 'touch' || viewportW <= 880 || document.body.classList.contains('wallpaper-peek-mode')) return;
     const target = getTiltTarget();
     if (!target || !target.contains(event.target)) {
       if (activeTiltTarget) resetCardPointer();
@@ -4903,7 +6072,7 @@ if (interactiveCard) {
   }, { passive: true });
 
   document.addEventListener('pointerover', (event) => {
-    if (!isProfileActive || isCoarsePointer || event.pointerType === 'touch' || viewportW <= 880) return;
+    if (!isProfileActive || isCoarsePointer || event.pointerType === 'touch' || viewportW <= 880 || document.body.classList.contains('wallpaper-peek-mode')) return;
     const target = getTiltTarget();
     if (target && target.contains(event.target)) {
       activeTiltTarget = target;
@@ -4912,7 +6081,7 @@ if (interactiveCard) {
   }, { passive: true });
 
   document.addEventListener('pointerout', (event) => {
-    if (!isProfileActive || isCoarsePointer || event.pointerType === 'touch' || viewportW <= 880) return;
+    if (!isProfileActive || isCoarsePointer || event.pointerType === 'touch' || viewportW <= 880 || document.body.classList.contains('wallpaper-peek-mode')) return;
     const target = activeTiltTarget;
     if (target && !target.contains(event.relatedTarget)) resetCardPointer();
   }, { passive: true });
@@ -5191,6 +6360,11 @@ function prepareBackgroundImage(url) {
 function updatePeekWallpaperCounter() {
   const counterEl = document.getElementById('peekBgCounter');
   if (!counterEl) return;
+  if (document.body.classList.contains('wallpaper-peek-l2d-active') && window.ShittimL2D?.enabled) {
+    const st = window.ShittimL2D.getState();
+    counterEl.textContent = st.modelCount > 0 ? `L2D ${st.modelIndex + 1}/${st.modelCount}` : 'L2D';
+    return;
+  }
   const pool = isMobileWallpaperMode() ? mobileWallpapers : landscapeWallpapers;
   if (!pool?.length) return;
   const displayIdx = ((currentWallpaperIndex >= 0 ? currentWallpaperIndex : 0) % pool.length) + 1;
@@ -5199,6 +6373,7 @@ function updatePeekWallpaperCounter() {
 
 async function triggerWallpaperRotation(force = false, step = 1) {
   if (backgroundBusy || (document.hidden && !force)) return;
+  if (document.body.classList.contains('wallpaper-peek-l2d-active')) return;
   if (!force && !profileScreen.classList.contains('active')) return;
   const isMobile = isMobileWallpaperMode();
   const pool = isMobile ? mobileWallpapers : landscapeWallpapers;
@@ -5256,7 +6431,7 @@ function startWallpaperTimer() {
   if (wallpaperRotateTimer) return;
   wallpaperRotateTimer = setInterval(() => {
     triggerWallpaperRotation(false, 1);
-  }, 35000);
+  }, 20000);
 }
 
 function stopWallpaperTimer() {
@@ -5277,11 +6452,88 @@ function initWallpaperPeekMode() {
   const peekExitBtn = document.getElementById('peekExitBtn');
   const peekPrevBtn = document.getElementById('peekPrevBgBtn');
   const peekNextBtn = document.getElementById('peekNextBgBtn');
+  const peekL2dBtn = document.getElementById('peekL2dBtn');
   const peekToggleMusicBtn = document.getElementById('peekToggleMusicBtn');
   if (!peekBtn || !peekBar) return;
 
   let peekAnimTimer = null;
   let pendingToggleRaf = 0;
+  let l2dRuntimePromise = null;
+  let l2dSubscribed = false;
+  let l2dAutoHidMusic = false;
+  let l2dOpening = false;
+  const l2dLoadingScreen = document.createElement('div');
+  l2dLoadingScreen.className = 'l2d-loading-screen';
+  l2dLoadingScreen.hidden = true;
+  l2dLoadingScreen.setAttribute('role', 'status');
+  l2dLoadingScreen.setAttribute('aria-live', 'polite');
+  l2dLoadingScreen.innerHTML = '<div class="l2d-loading-avatar"><i aria-hidden="true"></i></div><strong>Đang tải tài nguyên L2D…</strong><div class="l2d-loading-bar" aria-hidden="true"></div><span>Lần mở đầu tiên có thể mất vài giây.</span>';
+  document.body.appendChild(l2dLoadingScreen);
+
+  const loadScriptOnce = (src) => new Promise((resolve, reject) => {
+    const existing = document.querySelector(`script[data-lazy-src="${src}"]`);
+    if (existing?.dataset.loaded === 'true') {
+      resolve();
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = src;
+    script.async = true;
+    script.dataset.lazySrc = src;
+    script.onload = () => {
+      script.dataset.loaded = 'true';
+      resolve();
+    };
+    script.onerror = () => {
+      script.remove();
+      reject(new Error(`Không tải được ${src}`));
+    };
+    document.head.appendChild(script);
+  });
+
+  // Strict on-demand lazy loader: 0 KB Spine WebGL / L2D fetched until user clicks L2D inside Peek Mode!
+  const ensureL2dEngine = () => {
+    if (window.ShittimL2D) {
+      return Promise.resolve(window.ShittimL2D);
+    }
+    if (!l2dRuntimePromise) {
+      l2dRuntimePromise = (async () => {
+        await loadScriptOnce('./assets/js/l2d-engine.js?v=20261201-ba2lw-v43');
+        if (!window.ShittimL2D) throw new Error('ShittimL2D engine unavailable');
+        return window.ShittimL2D;
+      })().catch((err) => {
+        l2dRuntimePromise = null;
+        throw err;
+      });
+    }
+    return l2dRuntimePromise;
+  };
+
+  const syncL2dButtonUI = (state) => {
+    if (!peekL2dBtn) return;
+    const active = Boolean(state?.enabled);
+    const loading = Boolean(state?.loading);
+    peekL2dBtn.classList.toggle('is-active', active);
+    peekL2dBtn.classList.toggle('is-loading', loading);
+    peekL2dBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    if (peekPrevBtn) peekPrevBtn.title = active ? 'Model L2D trước (←)' : 'Hình nền trước';
+    if (peekNextBtn) peekNextBtn.title = active ? 'Model L2D kế tiếp (→)' : 'Hình nền kế tiếp';
+    updatePeekWallpaperCounter();
+  };
+
+  const disableL2dIfActive = () => {
+    if (window.ShittimL2D?.enabled) {
+      window.ShittimL2D.disable();
+    }
+    window.__shittimSiteBgm?.resumeFromL2d();
+    if (l2dAutoHidMusic) {
+      l2dAutoHidMusic = false;
+      document.body.classList.remove('wallpaper-peek-hide-music');
+      peekToggleMusicBtn?.classList.remove('is-active');
+    }
+    syncL2dButtonUI({ enabled: false, loading: false });
+    restartWallpaperTimer();
+  };
 
   const promotePeekLayers = () => {
     document.body.classList.add('wallpaper-peek-animating');
@@ -5307,6 +6559,8 @@ function initWallpaperPeekMode() {
         closeBtn.click();
       }
       updatePeekWallpaperCounter();
+    } else {
+      disableL2dIfActive();
     }
 
     // Apply class toggle on next animation frame so GPU layers are already promoted (0-jank frame 0)
@@ -5319,7 +6573,9 @@ function initWallpaperPeekMode() {
       } else {
         document.body.classList.remove('wallpaper-peek-hide-music');
         if (peekToggleMusicBtn) peekToggleMusicBtn.classList.remove('is-active');
+        restorePageAnimations();
         startProfileCardLoops();
+        restartWallpaperTimer();
       }
     });
   };
@@ -5327,10 +6583,12 @@ function initWallpaperPeekMode() {
   // Pre-promote GPU layers on pointerdown (~60-90ms before click) for instant zero-lag first frame
   peekBtn.addEventListener('pointerdown', promotePeekLayers, { passive: true });
   peekExitBtn?.addEventListener('pointerdown', promotePeekLayers, { passive: true });
+  peekL2dBtn?.addEventListener('pointerdown', promotePeekLayers, { passive: true });
   peekToggleMusicBtn?.addEventListener('pointerdown', promotePeekLayers, { passive: true });
   profileScreen?.addEventListener('pointerdown', (e) => {
     if (!document.body.classList.contains('wallpaper-peek-mode')) return;
-    if (e.target.closest('#wallpaper-peek-bar, .music-dock')) return;
+    if (document.body.classList.contains('wallpaper-peek-l2d-active')) return;
+    if (e.target.closest('#wallpaper-peek-bar, .music-dock, #l2d-hud')) return;
     promotePeekLayers();
   }, { passive: true });
 
@@ -5344,35 +6602,92 @@ function initWallpaperPeekMode() {
     setPeekMode(false);
   });
 
+  peekL2dBtn?.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    if (l2dOpening) return;
+    if (!document.body.classList.contains('wallpaper-peek-mode')) return;
+    if (window.ShittimL2D?.enabled) {
+      disableL2dIfActive();
+      return;
+    }
+
+    l2dOpening = true;
+    l2dLoadingScreen.hidden = false;
+    peekL2dBtn.setAttribute('aria-busy', 'true');
+    syncL2dButtonUI({ enabled: false, loading: true });
+    stopWallpaperTimer();
+    // Pause website BGM immediately inside user gesture so character's official L2D BGM takes over cleanly
+    window.__shittimSiteBgm?.suspendForL2d();
+    try {
+      // Let the loading screen paint before parsing assets and uploading textures.
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const l2d = await ensureL2dEngine();
+      if (!l2dSubscribed) {
+        l2dSubscribed = true;
+        l2d.onStateChange((state) => syncL2dButtonUI(state));
+      }
+      // Abort if user exited Peek Mode while Spine L2D runtime was loading
+      if (!document.body.classList.contains('wallpaper-peek-mode')) {
+        syncL2dButtonUI({ enabled: false, loading: false });
+        return;
+      }
+      // Hide music dock initially in L2D mode so character & interaction HUD are unobstructed (user can re-show via music button)
+      if (!document.body.classList.contains('wallpaper-peek-hide-music')) {
+        document.body.classList.add('wallpaper-peek-hide-music');
+        peekToggleMusicBtn?.classList.add('is-active');
+        l2dAutoHidMusic = true;
+      }
+      const ok = await l2d.enable();
+      if (!ok) {
+        disableL2dIfActive();
+      }
+    } catch (err) {
+      console.warn('Failed to lazy-load Spine L2D:', err);
+      disableL2dIfActive();
+    } finally {
+      l2dLoadingScreen.hidden = true;
+      peekL2dBtn.setAttribute('aria-busy', 'false');
+      l2dOpening = false;
+    }
+  });
+
   peekPrevBtn?.addEventListener('click', (e) => {
     e.stopPropagation();
+    if (window.ShittimL2D?.enabled) {
+      void window.ShittimL2D.prevModel();
+      return;
+    }
     restartWallpaperTimer();
     void triggerWallpaperRotation(true, -1);
   });
 
   peekNextBtn?.addEventListener('click', (e) => {
     e.stopPropagation();
+    if (window.ShittimL2D?.enabled) {
+      void window.ShittimL2D.nextModel();
+      return;
+    }
     restartWallpaperTimer();
     void triggerWallpaperRotation(true, 1);
   });
 
   peekToggleMusicBtn?.addEventListener('click', (e) => {
     e.stopPropagation();
+    l2dAutoHidMusic = false;
     promotePeekLayers();
-    requestAnimationFrame(() => {
-      const hidden = document.body.classList.toggle('wallpaper-peek-hide-music');
-      peekToggleMusicBtn.classList.toggle('is-active', hidden);
-    });
+    const hidden = document.body.classList.toggle('wallpaper-peek-hide-music');
+    peekToggleMusicBtn.classList.toggle('is-active', hidden);
   });
 
-  // Tap empty background in Peek Mode to restore UI cleanly
+  // Tap empty background in Peek Mode to restore UI cleanly (disabled while interacting with L2D!)
   let touchStartX = 0;
   let touchStartY = 0;
   let swipedInPeek = false;
 
   profileScreen?.addEventListener('touchstart', (e) => {
     if (!document.body.classList.contains('wallpaper-peek-mode')) return;
-    if (e.target.closest('#wallpaper-peek-bar, .music-dock')) return;
+    if (document.body.classList.contains('wallpaper-peek-l2d-active')) return;
+    if (e.target.closest('#wallpaper-peek-bar, .music-dock, #l2d-hud')) return;
     const t = e.touches?.[0];
     if (!t) return;
     touchStartX = t.clientX;
@@ -5382,7 +6697,8 @@ function initWallpaperPeekMode() {
 
   profileScreen?.addEventListener('touchend', (e) => {
     if (!document.body.classList.contains('wallpaper-peek-mode')) return;
-    if (e.target.closest('#wallpaper-peek-bar, .music-dock')) return;
+    if (document.body.classList.contains('wallpaper-peek-l2d-active')) return;
+    if (e.target.closest('#wallpaper-peek-bar, .music-dock, #l2d-hud')) return;
     const t = e.changedTouches?.[0];
     if (!t) return;
     const dx = t.clientX - touchStartX;
@@ -5396,11 +6712,12 @@ function initWallpaperPeekMode() {
 
   profileScreen?.addEventListener('click', (e) => {
     if (!document.body.classList.contains('wallpaper-peek-mode')) return;
+    if (document.body.classList.contains('wallpaper-peek-l2d-active')) return;
     if (swipedInPeek) {
       swipedInPeek = false;
       return;
     }
-    if (e.target.closest('#wallpaper-peek-bar, .music-dock, .profile-console')) return;
+    if (e.target.closest('#wallpaper-peek-bar, .music-dock, .profile-console, #l2d-hud')) return;
     setPeekMode(false);
   });
 
@@ -5647,7 +6964,7 @@ if (document.readyState === 'loading') {
     cancelMusicFade();
     try {
       await initialMusicPlaylist;
-      if (document.hidden || userPaused || operation !== musicOperation) return;
+      if (document.hidden || userPaused || l2dAudioSuspended || operation !== musicOperation) return;
       if (audio.paused) {
         audio.volume = 0;
         await audio.play();
@@ -5671,9 +6988,17 @@ if (document.readyState === 'loading') {
     }
   }
 
+  let l2dAudioSuspended = false;
+  let resumeAfterL2d = false;
+
   toggle.addEventListener('click', () => {
     if (audio.paused || userPaused || isFadingOutToPause) {
       userPaused = false;
+      l2dAudioSuspended = false;
+      // If user explicitly plays site music during L2D, mute L2D BGM so tracks never clash
+      if (window.ShittimL2D?.enabled && !window.ShittimL2D.bgmMuted) {
+        window.ShittimL2D.toggleBgmMute();
+      }
       void play();
     } else {
       userPaused = true;
@@ -5724,11 +7049,37 @@ if (document.readyState === 'loading') {
   audio.addEventListener('pause', clearSystemMedia);
 
   function resumeMusic() {
+    if (l2dAudioSuspended) return;
     if (!document.hidden && resumeMusicOnVisible && authenticated && !userPaused) {
       resumeMusicOnVisible = false;
       void play();
     }
   }
+
+  window.__shittimSiteBgm = {
+    suspendForL2d() {
+      if (l2dAudioSuspended) return;
+      l2dAudioSuspended = true;
+      resumeAfterL2d = (!audio.paused && !isFadingOutToPause) || (authenticated && !userPaused && resumeMusicOnVisible);
+      ++musicOperation;
+      cancelMusicFade();
+      isFadingOutToPause = false;
+      if (!audio.paused) {
+        audio.pause();
+      }
+      audio.volume = 0;
+      syncPlayback();
+    },
+    resumeFromL2d() {
+      if (!l2dAudioSuspended) return;
+      l2dAudioSuspended = false;
+      const shouldResume = resumeAfterL2d;
+      resumeAfterL2d = false;
+      if (shouldResume && authenticated && !userPaused && !document.hidden) {
+        void play();
+      }
+    },
+  };
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) suspendMusic();

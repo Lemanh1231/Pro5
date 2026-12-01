@@ -143,3 +143,7 @@ git pull --ff-only origin main
 node --check public/assets/js/script.js
 sudo bash tools/deploy.sh
 ```
+
+## Bản public cuối
+
+Bản public không đóng gói L2D, tài nguyên game, nhạc riêng hoặc cấu hình bí mật. Nút L2D được loại khỏi giao diện public. Các tính năng thử nghiệm được phát triển riêng trong workspace private.

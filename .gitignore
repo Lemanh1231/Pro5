@@ -34,3 +34,13 @@ node_modules/
 # Published music is optional, generated locally; do not upload it by default.
 /public/data/music/*
 !/public/data/music/.gitkeep
+
+# L2D game assets and unreviewed third-party runtime: private/local only.
+/public/data/l2d/
+/public/assets/vendor/
+/public/assets/js/l2d-engine.js
+*.vault
+
+/public/assets/l2d/
+/tools/check-l2d*.cjs
+/tools/check-manami.cjs
